@@ -31,10 +31,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var (
-	db     *sql.DB
-	dbPath = getEnv("DB_ACC_PATH", "./database/acc.db")
-)
+var db *sql.DB
 
 const (
 	sessionCookieName  = "tabdock_session"
@@ -169,6 +166,8 @@ func initDB() error {
 	var err error
 
 	// データベース接続を開く
+	// NOTE: パスはここで解決する（パッケージ変数で評価すると godotenv.Load() より先に走り .env が効かない）
+	dbPath := getEnv("DB_ACC_PATH", "./database/acc.db")
 	db, err = sql.Open("sqlite", dbPath)
 	if err != nil {
 		log.Printf("データベース接続エラー: %v", err)
@@ -329,7 +328,6 @@ func getRestoreTokenTTL() time.Duration {
 	})
 	return restoreTTL
 }
-
 
 func createSessionCookieValue(username string, now time.Time) (string, time.Time, error) {
 	if strings.TrimSpace(username) == "" {
@@ -1228,8 +1226,8 @@ func handleAuthRestore(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if encodeErr := json.NewEncoder(w).Encode(map[string]interface{}{
-		keySuccess:      true,
-		keyMessage:      "セッションを再発行しました",
+		keySuccess:     true,
+		keyMessage:     "セッションを再発行しました",
 		"restoreToken": restoreToken,
 		"user": map[string]interface{}{
 			keyUsername:     user.Username,
@@ -1299,8 +1297,8 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		Success: true,
 		Message: "アカウントが正常に作成されました",
 		User: map[string]interface{}{
-			keyUsername:   user.Username,
-			keyEmail:      user.Email,
+			keyUsername:  user.Username,
+			keyEmail:     user.Email,
 			"registerId": time.Now().Unix(),
 		},
 	}

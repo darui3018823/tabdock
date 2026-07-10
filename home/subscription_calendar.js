@@ -612,7 +612,7 @@ class SubscriptionCalendarManager {
     formatStatus(status) {
         const statuses = {
             'active': '有効',
-            'cancelled': 'キャンセル済み',
+            'canceled': 'キャンセル済み',
             'expired': '期限切れ'
         };
         return statuses[status] || status;
@@ -1121,7 +1121,7 @@ class SubscriptionCalendarManager {
                 try {
                     await this.loadSubscriptions();
                     const latest = this.subscriptions.find(s => s.id === sub.id);
-                    if (latest && latest.status === 'cancelled' && beforeStatus !== 'cancelled') {
+                    if (latest && latest.status === 'canceled' && beforeStatus !== 'canceled') {
                         if (document.body.contains(editModal)) {
                             document.body.removeChild(editModal);
                         }

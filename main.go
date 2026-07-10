@@ -676,19 +676,19 @@ func withSlashAndErrorHandler(next http.Handler) http.Handler {
 	})
 }
 
+// shiftDB is the shared handle for shift.db, opened once at startup.
+// Note: the users table lives in acc.db (global db), not here.
+var shiftDB *sql.DB
+
 func initShiftDB() error {
 	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
+	var err error
+	shiftDB, err = sql.Open("sqlite", dbPath)
 	if err != nil {
 		return fmt.Errorf("シフトデータベース接続エラー: %v", err)
 	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
 
-	_, err = db.Exec(`
+	_, err = shiftDB.Exec(`
 		CREATE TABLE IF NOT EXISTS shifts (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id TEXT NOT NULL,
@@ -708,25 +708,21 @@ func initShiftDB() error {
 	return nil
 }
 
-func registerShift(username string, shift ShiftEntry) error {
-	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		return fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
+// getUserIDByUsername resolves a username to its user ID via acc.db.
+func getUserIDByUsername(username string) (string, error) {
 	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
+	err := db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
 	if err != nil {
-		return fmt.Errorf("ユーザー認証エラー: %v", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("ユーザーが見つかりません: %s", username)
+		}
+		return "", fmt.Errorf("ユーザー確認エラー: %v", err)
 	}
+	return userID, nil
+}
 
-	_, err = db.Exec(`
+func registerShift(userID string, shift ShiftEntry) error {
+	_, err := shiftDB.Exec(`
 		INSERT INTO shifts (user_id, date, start_time, end_time, location, description)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, userID, shift.Date, shift.StartTime, shift.EndTime, shift.Location, shift.Description)
@@ -739,24 +735,12 @@ func registerShift(username string, shift ShiftEntry) error {
 }
 
 func getShifts(username string) ([]ShiftEntry, error) {
-	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		return nil, fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		return nil, fmt.Errorf("ユーザー認証エラー: %v", err)
+		return nil, err
 	}
 
-	rows, err := db.Query(`
+	rows, err := shiftDB.Query(`
 		SELECT id, date, start_time, end_time, location, description, created_at
 		FROM shifts
 		WHERE user_id = ?
@@ -802,8 +786,9 @@ func handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 
-	statusCh := make(chan *getstatus.PCStatus)
-	errCh := make(chan error)
+	// バッファ1: タイムアウト後も送信側goroutineがブロックしないようにする
+	statusCh := make(chan *getstatus.PCStatus, 1)
+	errCh := make(chan error, 1)
 
 	go func() {
 		status, err := getPCStatus()
@@ -1460,25 +1445,9 @@ func handleShiftPost(w http.ResponseWriter, r *http.Request, schedDB *schedule.S
 		return
 	}
 
-	db, err := sql.Open("sqlite", "./database/shift.db")
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		http.Error(w, "データベースエラー", http.StatusInternalServerError)
-		return
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "ユーザーが見つかりません", http.StatusUnauthorized)
-		} else {
-			http.Error(w, "データベースエラー", http.StatusInternalServerError)
-		}
+		http.Error(w, "ユーザーが見つかりません", http.StatusUnauthorized)
 		return
 	}
 
@@ -1492,7 +1461,7 @@ func handleShiftPost(w http.ResponseWriter, r *http.Request, schedDB *schedule.S
 			Description: s.Description,
 		}
 
-		if err := registerShift(username, shift); err != nil {
+		if err := registerShift(userID, shift); err != nil {
 			log.Printf("シフト登録エラー: %v", err)
 			http.Error(w, "シフトの登録に失敗しました", http.StatusInternalServerError)
 			return
@@ -1550,26 +1519,12 @@ func handleShiftGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func deleteAllShiftsForUser(username string) error {
-	db, err := sql.Open("sqlite", "./database/shift.db")
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		return fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("ログインユーザーが見つかりません: %s", username)
-		}
-		return fmt.Errorf("ユーザー確認エラー: %v", err)
+		return err
 	}
 
-	_, err = db.Exec(`DELETE FROM shifts WHERE user_id = ?`, userID)
+	_, err = shiftDB.Exec(`DELETE FROM shifts WHERE user_id = ?`, userID)
 	if err != nil {
 		return fmt.Errorf("シフト削除エラー: %v", err)
 	}

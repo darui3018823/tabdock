@@ -21,8 +21,8 @@ func getDarwinStatus() (*PCStatus, error) {
 
 	commands := map[string]string{
 		FieldPC:         `scutil --get ComputerName`,
-		FieldBattery:    `pmset -g batt | grep -Eo "\d+%" | head -1`,
-		FieldWAN:        `ping -c 1 -W 1 1.1.1.1 >/dev/null; if ($?) { "Active" } else { "Offline" }`,
+		FieldBattery:    `pmset -g batt | grep -Eo "[0-9]+%" | head -1`,
+		FieldWAN:        `ping -c 1 -t 1 1.1.1.1 >/dev/null 2>&1 && echo Active || echo Offline`,
 		FieldUptime:     `uptime | awk '{print $3 " " $4 " " $5}'`,
 		FieldCPU:        `ps -A -o %cpu | awk '{s+=$1} END {print s "%"}'`,
 		FieldMem:        `vm_stat | grep "Pages active" | awk '{print $3}'`,
@@ -82,16 +82,13 @@ func getLinuxStatus() (*PCStatus, error) {
 	commands := map[string]string{
 		FieldPC:      `hostname`,
 		FieldBattery: `cat /sys/class/power_supply/BAT0/capacity`,
-		FieldWAN:     `ping -c 1 -W 1 1.1.1.1 >/dev/null; if ($?) { "Active" } else { "Offline" }`,
+		FieldWAN:     `ping -c 1 -W 1 1.1.1.1 >/dev/null 2>&1 && echo Active || echo Offline`,
 		FieldUptime:  `uptime -p`,
-		FieldCPU:     `top -bn1 | grep "Cpu(s)" | awk '{print $2 + $4}' | ForEach-Object { "$_%" }`,
+		FieldCPU:     `top -bn1 | grep "Cpu(s)" | awk '{printf "%.0f%%", $2 + $4}'`,
 		FieldMem:     `free -m | awk 'NR==2{printf "%.0f%% (%dMB/%dMB)", $3*100/$2, $3, $2 }'`,
-		FieldGPU0:    `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | Select-Object -First 1`,
-		FieldVRAM: `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits | ForEach-Object {
-        $p=$_.Split(",");$u=[double]$p[0];$t=[double]$p[1];$pr=[math]::Round(($u/$t)*100,0);
-        "$pr% ($u" + "MiB/$t" + "MiB)"
-    } | Select-Object -First 1`,
-		FieldDriveC: `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
+		FieldGPU0:    `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | head -n 1`,
+		FieldVRAM:    `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits | head -n 1 | awk -F', *' '{printf "%d%% (%dMiB/%dMiB)", ($1/$2)*100+0.5, $1, $2}'`,
+		FieldDriveC:  `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
 	}
 
 	results := make(chan fieldResult, len(commands))

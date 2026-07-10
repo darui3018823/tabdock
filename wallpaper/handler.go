@@ -23,10 +23,10 @@ import (
 // Upload limits and storage settings.
 const (
 	statusSuccess = "success"
-	MaxFileSize  = 50 << 20 // 50MB
-	WallpaperDir = "home/wallpapers"
-	KiloBytes    = 1024
-	MegaBytes    = KiloBytes * KiloBytes
+	MaxFileSize   = 50 << 20 // 50MB
+	WallpaperDir  = "home/wallpapers"
+	KiloBytes     = 1024
+	MegaBytes     = KiloBytes * KiloBytes
 )
 
 // AllowedExts lists accepted filename extensions.
@@ -194,7 +194,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]interface{}{
 		statusSuccess: true,
-		"message": "壁紙を削除しました",
+		"message":     "壁紙を削除しました",
 	}); err != nil {
 		log.Printf("Failed to encode response: %v", err)
 	}
