@@ -276,8 +276,8 @@ function setupLoggedInModal(modal) {
                             <div class="relative">
                                 <div id="profileIcon" class="w-24 h-24 bg-blue-600 rounded-full flex items-center justify-center text-3xl font-bold cursor-pointer hover:bg-blue-500 transition-colors">
                                     ${user.profileImage ?
-            `<img src="${user.profileImage}" alt="Profile" class="w-full h-full rounded-full object-cover">` :
-            user.username.charAt(0).toUpperCase()
+            `<img src="${escapeHtml(user.profileImage)}" alt="Profile" class="w-full h-full rounded-full object-cover">` :
+            escapeHtml(user.username.charAt(0).toUpperCase())
         }
                                 </div>
                                 <button id="uploadIcon" class="absolute -bottom-2 -right-2 w-8 h-8 bg-green-600 hover:bg-green-500 rounded-full flex items-center justify-center text-white text-sm transition-colors">
@@ -285,15 +285,15 @@ function setupLoggedInModal(modal) {
                                 </button>
                             </div>
                             <div class="text-center">
-                                <h3 class="text-lg font-semibold">${user.username}</h3>
-                                <p class="text-white/70 text-sm">${user.email || 'メールアドレス未設定'}</p>
+                                <h3 class="text-lg font-semibold">${escapeHtml(user.username)}</h3>
+                                <p class="text-white/70 text-sm">${escapeHtml(user.email || 'メールアドレス未設定')}</p>
                             </div>
                         </div>
                         
                         <div class="space-y-3 text-center">
                             <div class="flex justify-between">
                                 <span class="text-white/70">ログイン方式:</span>
-                                <span class="text-green-400">${user.loginMethod || 'パスワード'}</span>
+                                <span class="text-green-400">${escapeHtml(user.loginMethod || 'パスワード')}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-white/70">最終ログイン:</span>

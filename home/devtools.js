@@ -1107,7 +1107,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
                     <div class="text-left">
                         <p>同期処理中に予期しないエラーが発生しました。</p>
                         <div class="mt-2 text-sm text-red-400">
-                            エラー: ${error.message || error}
+                            エラー: ${escapeHtml(error.message || error)}
                         </div>
                         <div class="mt-2 text-xs text-gray-400">
                             詳細はブラウザのコンソールを確認してください
@@ -1663,7 +1663,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
                     <div class="text-left">
                         <p>パフォーマンステスト中にエラーが発生しました。</p>
                         <div class="mt-2 text-sm text-red-400">
-                            エラー: ${error.message || error}
+                            エラー: ${escapeHtml(error.message || error)}
                         </div>
                     </div>
                 `,
