@@ -4,6 +4,15 @@
 // This code Version: 5.22.1_devtools-r1
 
 const STORAGE_KEY_DEBUG_LOG = 'tabdock_debug_log';
+
+// Swal ダークテーマの共通クラス設定 (devtools 内の全ダイアログで使用)
+const SWAL_DARK_CLASSES = {
+    popup: 'bg-gray-800 text-white',
+    title: 'text-white',
+    htmlContainer: 'text-white',
+    footer: 'text-white'
+};
+
 let debugLog = loadDebugLogFromStorage();
 let maxLogEntries = 200;
 let lastFullSync = null;
@@ -1045,11 +1054,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
             `,
             timer: 6000,
             showConfirmButton: true,
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
     } catch (error) {
@@ -1073,12 +1078,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
                     </div>
                 `,
                 footer: 'F12を押してコンソールを開き、エラーの詳細を確認してください。',
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white',
-                    footer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         } catch (swalErr) {
             console.error('エラーダイアログの表示でもエラー:', swalErr);
@@ -1125,11 +1125,7 @@ document.getElementById("regenerateCalendarBtn")?.addEventListener("click", asyn
             title: 'エラー',
             text: error.message || 'カレンダー再生成に失敗しました',
             icon: 'error',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 });
@@ -1197,11 +1193,7 @@ document.getElementById("checkJsStatusBtn").addEventListener("click", async () =
         icon: loadedCount === totalCount ? 'success' : 'warning',
         confirmButtonText: 'OK',
         width: '500px',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 });
 
@@ -1278,12 +1270,7 @@ document.getElementById("quickDiagBtn").addEventListener("click", async () => {
         confirmButtonText: 'OK',
         width: '600px',
         footer: 'ブラウザコンソール(F12)で詳細を確認できます',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white',
-            footer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 });
 
@@ -1307,11 +1294,7 @@ document.getElementById("clearLocalStorageBtn").addEventListener("click", async 
         confirmButtonText: '初期化する',
         cancelButtonText: 'キャンセル',
         confirmButtonColor: '#dc2626',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 
     if (result.isConfirmed) {
@@ -1324,11 +1307,7 @@ document.getElementById("clearLocalStorageBtn").addEventListener("click", async 
             text: 'ローカルストレージを初期化しました。',
             timer: 1500,
             showConfirmButton: false,
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 });
@@ -1426,11 +1405,7 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
             confirmButtonColor: '#dc2626',
             confirmButtonText: '消去する',
             cancelButtonText: 'キャンセル',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
         if (result.isConfirmed) {
@@ -1507,11 +1482,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
                 text: '現在テストを実行中です。完了までお待ちください。',
                 timer: 1500,
                 showConfirmButton: false,
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         }
         return;
@@ -1531,11 +1502,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
         text: 'ブラウザとシステムの性能を測定しています',
         allowOutsideClick: false,
         showConfirmButton: false,
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        },
+        customClass: SWAL_DARK_CLASSES,
         didOpen: () => {
             console.log('パフォーマンステストのローディングダイアログが表示されました');
             Swal.showLoading();
@@ -1614,12 +1581,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
             confirmButtonText: 'OK',
             width: '600px',
             footer: '数値が小さいほど高速です。ブラウザの性能や負荷状況により結果は変動します。',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white',
-                footer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
     } catch (error) {
@@ -1638,12 +1600,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
                     </div>
                 `,
                 footer: 'F12を押してコンソールを確認してください。',
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white',
-                    footer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         } catch (swalErr) {
             console.error('エラーダイアログの表示でもエラー:', swalErr);
@@ -1670,11 +1627,7 @@ document.getElementById("reloadPageBtn").addEventListener("click", async () => {
         showCancelButton: true,
         confirmButtonText: '再読み込み',
         cancelButtonText: 'キャンセル',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 
     if (result.isConfirmed) {
@@ -1923,11 +1876,7 @@ async function deleteAllShiftsForUser() {
             confirmButtonText: '削除する',
             cancelButtonText: 'キャンセル',
             confirmButtonColor: '#dc2626',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
         if (result.isConfirmed) {
@@ -1953,11 +1902,7 @@ async function deleteAllShiftsForUser() {
                 text: 'すべてのシフトを削除しました',
                 timer: 2000,
                 showConfirmButton: false,
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
 
             // カレンダーを再読み込み
@@ -1972,11 +1917,7 @@ async function deleteAllShiftsForUser() {
             title: 'エラー',
             text: error.message,
             confirmButtonText: '閉じる',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 }

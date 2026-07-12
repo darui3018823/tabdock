@@ -35,7 +35,6 @@ var db *sql.DB
 const (
 	sessionCookieName  = "tabdock_session"
 	deviceIDCookieName = "tabdock_device_id"
-	restoreTokenName   = "tabdock_restore"
 
 	keyUsername     = "username"
 	keyEmail        = "email"

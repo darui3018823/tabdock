@@ -18,5 +18,25 @@
             .replace(/'/g, '&#39;');
     }
 
+    // ログイン中のユーザー名を取得する。account.js の getLoggedInUser があれば
+    // それを優先し、なければ localStorage から直接読む。
+    function getLoggedInUsername() {
+        try {
+            if (typeof window.getLoggedInUser === 'function') {
+                const user = window.getLoggedInUser();
+                if (user?.username) return user.username;
+            }
+            const stored = localStorage.getItem('tabdock_user');
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                if (parsed?.username) return parsed.username;
+            }
+        } catch (error) {
+            console.warn('ユーザー情報の取得に失敗しました:', error);
+        }
+        return null;
+    }
+
     window.escapeHtml = escapeHtml;
+    window.getLoggedInUsername = getLoggedInUsername;
 })();

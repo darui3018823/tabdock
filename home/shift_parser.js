@@ -3,22 +3,7 @@
 // Packages and other third-party materials used in this repository are subject to their respective licenses and copyrights.
 // This code Version: 3.7.0_shift-parser-r2
 
-function getLoggedInUsername() {
-    try {
-        if (typeof window.getLoggedInUser === 'function') {
-            const user = window.getLoggedInUser();
-            if (user?.username) return user.username;
-        }
-        const stored = localStorage.getItem('tabdock_user');
-        if (stored) {
-            const parsed = JSON.parse(stored);
-            if (parsed?.username) return parsed.username;
-        }
-    } catch (error) {
-        console.warn('ユーザー情報の取得に失敗しました:', error);
-    }
-    return null;
-}
+// getLoggedInUsername は common.js で定義
 
 function parseShiftText(text) {
     const lines = text.trim().split('\n');

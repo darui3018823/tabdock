@@ -74,22 +74,7 @@ const schedules = [
     { date: "2025-06-10", title: "通院", time: "09:30", description: "歯医者" },
 ];
 
-function getLoggedInUsername() {
-    try {
-        if (typeof window.getLoggedInUser === 'function') {
-            const user = window.getLoggedInUser();
-            if (user?.username) return user.username;
-        }
-        const stored = localStorage.getItem('tabdock_user');
-        if (stored) {
-            const parsed = JSON.parse(stored);
-            if (parsed?.username) return parsed.username;
-        }
-    } catch (error) {
-        console.warn('ユーザー情報の取得に失敗しました:', error);
-    }
-    return null;
-}
+// getLoggedInUsername は common.js で定義
 
 function escapeHTML(str) {
     if (!str) return '';

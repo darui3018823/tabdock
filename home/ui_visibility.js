@@ -82,9 +82,7 @@ function applyWidgetMaterial(widget, material) {
 }
 
 function applyVisualSettings() {
-    // ぼかしと明るさをlocalStorageから読み込む（今回は変更しないが、元のロジックを維持）
     const blur = parseInt(document.getElementById("blurRange")?.value || 0);
-    const brightness = parseInt(document.getElementById("brightnessRange")?.value || 100);
     const material = getSelectedGlassMaterial();
     const textColor = getSelectedTextColor();
 
@@ -107,9 +105,9 @@ function applyVisualSettings() {
             default:
                 blurLayer.classList.add("glass-blur");
         }
-        // ぼかし・明るさは従来通り適用（素材によっては上書きされる）
-        blurLayer.style.backdropFilter = `blur(${blur}px) brightness(${brightness}%)`;
-        blurLayer.style.webkitBackdropFilter = `blur(${blur}px) brightness(${brightness}%)`;
+        // ぼかしは従来通り適用（素材によっては上書きされる）
+        blurLayer.style.backdropFilter = `blur(${blur}px)`;
+        blurLayer.style.webkitBackdropFilter = `blur(${blur}px)`;
     }
 
     // 保存されたウィジェットの不透明度を適用
@@ -133,9 +131,7 @@ function applyVisualSettings() {
     
     // 他のスライダーのテキスト表示も更新
     const blurValue = document.getElementById("blurValue");
-    const brightnessValue = document.getElementById("brightnessValue");
     if (blurValue) blurValue.textContent = `${blur}px`;
-    if (brightnessValue) brightnessValue.textContent = `${brightness}%`;
 }
 
 function tempApplyOpacity() {
@@ -184,16 +180,10 @@ function tempApplyOpacity() {
         handlePresetClick(savedWallpaper, { persist: false });
     }
 
-    // 元のぼかし・明るさスライダーのイベントリスナーはそのまま
     const blurSlider = document.getElementById("blurRange");
-    const brightnessSlider = document.getElementById("brightnessRange");
     if (blurSlider) blurSlider.addEventListener("input", () => {
         const blurValue = document.getElementById("blurValue");
         if(blurValue) blurValue.textContent = `${blurSlider.value}px`;
-    });
-    if (brightnessSlider) brightnessSlider.addEventListener("input", () => {
-        const brightnessValue = document.getElementById("brightnessValue");
-        if(brightnessValue) brightnessValue.textContent = `${brightnessSlider.value}%`;
     });
 
     // 透明度スライダーはリアルタイムプレビュー
@@ -215,11 +205,7 @@ function tempApplyOpacity() {
             localStorage.setItem('tabdock_glass_material', material);
             const textColor = normalizeHexColor(document.getElementById("defaultTextColor")?.value || "#ffffff");
             localStorage.setItem('tabdock_default_text_color', textColor);
-            // TODO: ぼかしや明るさもここで保存するのが望ましい
-            // const blur = document.getElementById("blurRange").value;
-            // localStorage.setItem('tabdock_wallpaper_blur', blur);
-            // const brightness = document.getElementById("brightnessRange").value;
-            // localStorage.setItem('tabdock_wallpaper_brightness', brightness);
+            // TODO: ぼかしの保存もここで行うのが望ましい (tabdock_wallpaper_blur)
 
             // 保存した値を正式に適用
             applyVisualSettings();
@@ -244,11 +230,8 @@ function tempApplyOpacity() {
 })();
 
 function initializeSliders() {
-    // ぼかしと明るさの初期化は元のまま
     const blurSlider = document.getElementById("blurRange");
-    const brightnessSlider = document.getElementById("brightnessRange");
     if (blurSlider) blurSlider.value = 0;
-    if (brightnessSlider) brightnessSlider.value = 100;
 
     // 透明度スライダーの初期値を設定
     const opacitySlider = document.getElementById("opacityRange");

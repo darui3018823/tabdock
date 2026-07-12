@@ -3,9 +3,7 @@
 // Packages and other third-party materials used in this repository are subject to their respective licenses and copyrights.
 // This code Version: 4.4.0_weather-r3
 
-let weatherDetailData = [];
 let weatherData = null;
-let weatherDetailParsedData = {};
 
 async function fetchWeather() {
     let tempAlertShown = false;
@@ -43,7 +41,6 @@ async function fetchWeather() {
 
         weatherData = JSON.parse(data.body.main_data);
         const forecasts = weatherData.forecasts;
-        weatherDetailData = forecasts;
 
         const fetchedAt = data.body.fetched_at || data.body.fetchedAt;
         if (fetchedAt) {
@@ -109,9 +106,6 @@ async function fetchWeather() {
             }
         }
 
-        const parsed = JSON.parse(data.body.main_data);
-        weatherDetailData = parsed.forecasts;
-        weatherOverview = parsed.description.bodyText || "";
 
         if (todayTempEl && todayTelopEl && forecasts[0]?.temperature) {
             const max = forecasts[0].temperature.max;
@@ -251,51 +245,17 @@ document.addEventListener("DOMContentLoaded", () => {
     fetchWeather();
     setInterval(fetchWeather, 60 * 60 * 1000);
 
-    const locationBtn = document.getElementById("locationBtn");
-    if (locationBtn) {
-        locationBtn.addEventListener("click", () => {
-            document.getElementById("locationModal").classList.remove("hidden");
-        });
-    }
-
-    const locationSave = document.getElementById("saveLocation");
-    if (locationSave) {
-        locationSave.addEventListener("click", () => {
-            const pref = document.getElementById("prefInput").value.trim();
-            const city = document.getElementById("cityInput").value.trim();
-            if (pref && city) {
-                localStorage.setItem("prefname", pref);
-                localStorage.setItem("cityname", city);
-                
-                locationModal.classList.add("hidden");
-                fetchWeather();
-            } else {
-                alert("都道府県名と市区町村名を両方入力してください。");
-            }
-        });
-    }
-
-    const closeBtns = document.querySelectorAll(".closeModalBtn");
-    closeBtns.forEach(btn => {
-        btn.addEventListener("click", closeModal);
-    });
-
     const locationModal = document.getElementById("locationModal");
-    const openLocationModalBtn = document.getElementById("openLocationModalBtn"); // 地域選択を開くボタン（仮）
-    document.getElementById("closeLocationModal")?.addEventListener("click", closeLocationModal);
-    document.getElementById("modalCloseBtn")?.addEventListener("click", closeWeatherDetailModal);
+    const openLocationModalBtn = document.getElementById("openLocationModalBtn");
     const saveLocationBtn = document.getElementById("saveLocationBtn");
+
+    document.getElementById("closeLocationModal")?.addEventListener("click", closeLocationModal);
 
     if (openLocationModalBtn) {
         openLocationModalBtn.addEventListener("click", () => {
             locationModal.classList.remove("hidden");
         });
     }
-
-    document.getElementById("closeLocationModal")?.addEventListener("click", () => {
-        document.getElementById("locationModal")?.classList.add("hidden");
-    });
-    
 
     if (saveLocationBtn) {
         saveLocationBtn.addEventListener("click", () => {
@@ -314,19 +274,5 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    document.getElementById("todayDetailBtn").onclick = () => {
-        showDetail("today", "今日", weatherData.forecasts[0].detail, weatherData.description.bodyText);
-    };
-    
-    document.getElementById("tomorrowDetailBtn").onclick = () => {
-        showDetail("tomorrow", "明日", weatherData.forecasts[1].detail, weatherData.description.bodyText);
-    };
-    
-    document.getElementById("dayafterDetailBtn").onclick = () => {
-        showDetail("dayafter", "明後日", weatherData.forecasts[2].detail, weatherData.description.bodyText);
-    };    
+    // 天気詳細ボタンのハンドラは天気取得成功後に setWeatherDetailEvents() で設定される
 });
-
-function closeWeatherDetailModal() {
-    document.getElementById("weatherDetailModal")?.classList.add("hidden");
-}

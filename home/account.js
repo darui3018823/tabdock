@@ -686,9 +686,7 @@ function saveProfileImagePath(imagePath) {
     Swal.fire("完了", "プロフィール画像を更新しました。", "success");
 }
 
-function closeAccountModal() {
-    document.getElementById("accountModal").classList.add("hidden");
-}
+// closeAccountModal はファイル末尾で定義 (menuModal の再表示を含む)
 
 function setupLoggedInEventListeners() {
     document.getElementById("uploadIcon").addEventListener("click", () => {

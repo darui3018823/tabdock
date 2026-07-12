@@ -8,16 +8,11 @@ package getstatus
 
 import (
 	"runtime"
-	"sync"
 )
 
 // Darwin
 func getDarwinStatus() (*PCStatus, error) {
 	status := &PCStatus{}
-	type fieldResult struct {
-		field string
-		value string
-	}
 
 	commands := map[string]string{
 		FieldPC:         `scutil --get ComputerName`,
@@ -30,40 +25,7 @@ func getDarwinStatus() (*PCStatus, error) {
 		FieldMainWindow: `osascript -e 'tell application "System Events" to get name of (processes where frontmost is true)'`,
 	}
 
-	results := make(chan fieldResult, len(commands))
-	var wg sync.WaitGroup
-
-	for field, cmd := range commands {
-		wg.Add(1)
-		go func(field, cmd string) {
-			defer wg.Done()
-			results <- fieldResult{field: field, value: runPS(cmd)}
-		}(field, cmd)
-	}
-
-	wg.Wait()
-	close(results)
-
-	for res := range results {
-		switch res.field {
-		case FieldPC:
-			status.PC = res.value
-		case FieldBattery:
-			status.Battery = res.value
-		case FieldWAN:
-			status.WAN = res.value
-		case FieldUptime:
-			status.Uptime = res.value
-		case FieldCPU:
-			status.CPU = res.value
-		case FieldMem:
-			status.Mem = res.value
-		case FieldDriveC:
-			status.DriveC = res.value
-		case FieldMainWindow:
-			status.MainWindow = res.value
-		}
-	}
+	applyFields(status, runCommandsParallel(commands))
 
 	status.GPU0 = StatusNA // macOSでは実装予定なし
 	status.VRAM = StatusNA // macOSでは実装予定なし
@@ -74,10 +36,6 @@ func getDarwinStatus() (*PCStatus, error) {
 // Linux
 func getLinuxStatus() (*PCStatus, error) {
 	status := &PCStatus{}
-	type fieldResult struct {
-		field string
-		value string
-	}
 
 	commands := map[string]string{
 		FieldPC:      `hostname`,
@@ -91,42 +49,7 @@ func getLinuxStatus() (*PCStatus, error) {
 		FieldDriveC:  `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
 	}
 
-	results := make(chan fieldResult, len(commands))
-	var wg sync.WaitGroup
-
-	for field, cmd := range commands {
-		wg.Add(1)
-		go func(field, cmd string) {
-			defer wg.Done()
-			results <- fieldResult{field: field, value: runPS(cmd)}
-		}(field, cmd)
-	}
-
-	wg.Wait()
-	close(results)
-
-	for res := range results {
-		switch res.field {
-		case FieldPC:
-			status.PC = res.value
-		case FieldBattery:
-			status.Battery = res.value
-		case FieldWAN:
-			status.WAN = res.value
-		case FieldUptime:
-			status.Uptime = res.value
-		case FieldCPU:
-			status.CPU = res.value
-		case FieldMem:
-			status.Mem = res.value
-		case FieldGPU0:
-			status.GPU0 = res.value
-		case FieldVRAM:
-			status.VRAM = res.value
-		case FieldDriveC:
-			status.DriveC = res.value
-		}
-	}
+	applyFields(status, runCommandsParallel(commands))
 
 	status.MainWindow = StatusNA // Linuxでは未実装
 

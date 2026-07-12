@@ -48,15 +48,6 @@ func getVersionURL() string {
 var fallbackHolidays map[string]string
 
 var (
-// calendarDir   = getEnv("CALENDAR_DIR", "./home/assets/calendar") // Unused
-// forbiddenExts = map[string]bool{ // Unused
-//
-//		".htaccess": true, ".php": true, ".asp": true, ".aspx": true,
-//		".bat": true, ".cmd": true, ".exe": true, ".sh": true, ".dll": true,
-//	}
-)
-
-var (
 	weatherCache          = map[string]*cachedWeather{}
 	weatherCacheMu        sync.Mutex
 	weatherNullTokensOnce sync.Once
@@ -86,19 +77,6 @@ type weatherRequest struct {
 		CityName string `json:"cityname"`
 	} `json:"data"`
 }
-
-// type weatherBody struct { // Unused
-// 	MainData interface{} `json:"main_data"`
-// }
-
-// type weatherAPIResponse struct { // Unused
-// 	Body weatherBody `json:"body"`
-// }
-
-// type responseWriterWithStatus struct { // Unused
-// 	http.ResponseWriter
-// 	status int
-// }
 
 // Forecast describes one weather forecast entry.
 type Forecast struct {
@@ -136,32 +114,28 @@ type ShiftEntry struct {
 	CreatedAt   string `json:"createdAt"`
 }
 
-// func
-// func (rw *responseWriterWithStatus) WriteHeader(code int) { // Unused
-// 	rw.status = code
-// 	rw.ResponseWriter.WriteHeader(code)
-// }
+var updateNotes = []string{
+	"You can now view subscription schedules.",
+	"We will continue to apply optimizations and improvements in v5.",
+	"For performance improvements, we reduced the dependency on PowerShell Core and now use Windows PowerShell.",
+	"Since Core is still required outside Windows, we would appreciate your code contributions.",
+	"PWA is now supported (v5.8 and later). It may not be available on iOS.",
+	"Schedule and wallpaper management have been migrated to SQLite databases for better performance.",
+	"Subscription toggle functionality added to enable/disable subscriptions easily.",
+	"Balanced-secure mode implemented with graduated scoring and auto-reset capabilities.",
+	"Interactive calendar with schedule and holiday display has been added.",
+	"Windows automated build script (amd64_win_autorun.ps1) with update handling and code signing.",
+	"PC status logic now properly handles offline states.",
+	"Subscription notification date formatting and timezone issues have been resolved.",
+	"Cross-platform PowerShell automation scripts added for build/setup/signing.",
+	"Security config example and API documentation published (EN/JA).",
+	"Interactive CLI added to migrate legacy schedule.json data.",
+	"Wallpaper data cleanup auto-converts orphaned entries to public.",
+	"DevTools now persist debug logs and capture console/fetch output.",
+	"WebAuthn sessions hardened; codebase refactors improved maintainability.",
+}
 
 func serve(mux http.Handler) {
-	update1 := "You can now view subscription schedules."
-	update2 := "We will continue to apply optimizations and improvements in v5."
-	update3 := "For performance improvements, we reduced the dependency on PowerShell Core and now use Windows PowerShell."
-	update4 := "Since Core is still required outside Windows, we would appreciate your code contributions."
-	update5 := "PWA is now supported (v5.8 and later). It may not be available on iOS."
-	update6 := "Schedule and wallpaper management have been migrated to SQLite databases for better performance."
-	update7 := "Subscription toggle functionality added to enable/disable subscriptions easily."
-	update8 := "Balanced-secure mode implemented with graduated scoring and auto-reset capabilities."
-	update9 := "Interactive calendar with schedule and holiday display has been added."
-	update10 := "Windows automated build script (amd64_win_autorun.ps1) with update handling and code signing."
-	update11 := "PC status logic now properly handles offline states."
-	update12 := "Subscription notification date formatting and timezone issues have been resolved."
-	update13 := "Cross-platform PowerShell automation scripts added for build/setup/signing."
-	update14 := "Security config example and API documentation published (EN/JA)."
-	update15 := "Interactive CLI added to migrate legacy schedule.json data."
-	update16 := "Wallpaper data cleanup auto-converts orphaned entries to public."
-	update17 := "DevTools now persist debug logs and capture console/fetch output."
-	update18 := "WebAuthn sessions hardened; codebase refactors improved maintainability."
-
 	port := strings.TrimSpace(os.Getenv("DOCKER_PORT"))
 	if port == "" {
 		port = strings.TrimSpace(os.Getenv("PORT"))
@@ -181,24 +155,9 @@ func serve(mux http.Handler) {
 
 	log.Println("Tabdock Version:", version)
 	log.Println("==== Updates ====")
-	log.Println(update1)
-	log.Println(update2)
-	log.Println(update3)
-	log.Println(update4)
-	log.Println(update5)
-	log.Println(update6)
-	log.Println(update7)
-	log.Println(update8)
-	log.Println(update9)
-	log.Println(update10)
-	log.Println(update11)
-	log.Println(update12)
-	log.Println(update13)
-	log.Println(update14)
-	log.Println(update15)
-	log.Println(update16)
-	log.Println(update17)
-	log.Println(update18)
+	for _, note := range updateNotes {
+		log.Println(note)
+	}
 	log.Println("=================")
 	go checkForUpdates()
 
@@ -1394,7 +1353,6 @@ func holidaysHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 外部取得失敗 → fallback
 	log.Println("外部APIからの取得に失敗。ローカルデータを返します。")
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(fallbackHolidays); err != nil {
 		log.Printf("JSON encode error: %v", err)

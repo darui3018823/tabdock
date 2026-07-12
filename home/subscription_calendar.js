@@ -67,16 +67,7 @@ class SubscriptionCalendarManager {
     }
 
     getUsername() {
-        if (window.getLoggedInUser) {
-            const user = window.getLoggedInUser();
-            if (user && user.username) return user.username;
-        }
-        const stored = localStorage.getItem('tabdock_user');
-        if (stored) {
-            const user = JSON.parse(stored);
-            if (user && user.username) return user.username;
-        }
-        return null;
+        return window.getLoggedInUsername();
     }
 
     registerGlobalListeners() {
@@ -1177,57 +1168,15 @@ class SubscriptionCalendarManager {
         });
     }
 
-    setupNotifications() {
-        setInterval(() => this.checkUpcomingPayments(), 3600000);
-        this.checkUpcomingPayments();
-    }
-
-    async checkUpcomingPayments() {
-        try {
-            const response = await fetch('/api/subscriptions/upcoming');
-            if (!response.ok) return;
-
-            const upcoming = await response.json();
-            upcoming.forEach(sub => {
-                const paymentDate = new Date(sub.nextPaymentDate);
-                const now = new Date();
-                const daysUntilPayment = Math.ceil((paymentDate - now) / (1000 * 60 * 60 * 24));
-
-                if (daysUntilPayment === 3 || daysUntilPayment === 1) {
-                    Swal.fire({
-                        title: 'サブスクリプション支払い予定',
-                        html: `
-                            <p>${sub.serviceName}の支払いが${daysUntilPayment}日後に予定されています。</p>
-                            <p class="mt-2">金額: ${sub.amount} ${sub.currency}</p>
-                        `,
-                        icon: 'info',
-                        toast: true,
-                        position: 'top-end',
-                        showConfirmButton: false,
-                        timer: 10000,
-                        timerProgressBar: true
-                    });
-                }
-            });
-        } catch (error) {
-            console.error('支払い予定チェックエラー:', error);
-        }
-    }
-
     setupAutoPaymentDateUpdate() {
-        if (typeof window.monitorDateChange === 'function') {
-            const originalMonitorDateChange = window.monitorDateChange;
-
-            window.monitorDateChange = () => {
-                originalMonitorDateChange();
-
-                this.updateOverduePaymentDates();
-            };
-        } else {
-            document.addEventListener('DOMContentLoaded', () => {
-                setTimeout(() => this.setupAutoPaymentDateUpdate(), 1000);
-            });
-        }
+        // script.js が日跨ぎ検出時に発火する date:changed を購読して支払い日を更新する。
+        // (以前は window.monitorDateChange をラップしていたが、calendar.js 側の
+        //  実行タイミングの都合で一度も発火しない構造だった)
+        window.addEventListener('date:changed', () => {
+            void this.updateOverduePaymentDates();
+        });
+        // 起動時にも一度、期限切れの支払い日を更新する
+        void this.updateOverduePaymentDates();
     }
 
     async updateOverduePaymentDates() {
@@ -1277,31 +1226,6 @@ class SubscriptionCalendarManager {
         }
     }
 
-    calculateNextPaymentDate(currentDate, billingCycle) {
-        const nextDate = new Date(currentDate);
-
-        switch (billingCycle) {
-            case 'monthly':
-                nextDate.setMonth(nextDate.getMonth() + 1);
-                if (nextDate.getDate() !== currentDate.getDate()) {
-                    nextDate.setDate(0);
-                }
-                break;
-
-            case 'yearly':
-                nextDate.setFullYear(nextDate.getFullYear() + 1);
-                if (nextDate.getDate() !== currentDate.getDate()) {
-                    nextDate.setDate(0);
-                }
-                break;
-
-            default:
-                console.warn(`未対応の課金サイクル: ${billingCycle}`);
-                return null;
-        }
-
-        return nextDate;
-    }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
