@@ -68,6 +68,18 @@ type cachedWeather struct {
 	updatedAt   time.Time
 }
 
+// weatherCacheTTL を超えたエントリは参照されなくなった地域とみなして破棄する
+const weatherCacheTTL = 24 * time.Hour
+
+// pruneWeatherCacheLocked は weatherCacheMu を保持した状態で呼ぶこと。
+func pruneWeatherCacheLocked(now time.Time) {
+	for key, entry := range weatherCache {
+		if now.Sub(entry.updatedAt) > weatherCacheTTL {
+			delete(weatherCache, key)
+		}
+	}
+}
+
 type weatherRequest struct {
 	Data struct {
 		PrefName string `json:"prefname"`
@@ -573,19 +585,9 @@ func fixUnlinkedWallpapers(wallpaperDB *sql.DB) error {
 	return updateOrphanWallpapers(wallpaperDB, orphanUserIDs)
 }
 
+// loadValidWallpaperUsers はacc.dbのグローバル接続を使うため initDB() 後に呼ぶこと。
 func loadValidWallpaperUsers() (map[string]bool, error) {
-	accDBPath := getEnv("DB_ACC_PATH", "./database/acc.db")
-	accDB, err := sql.Open("sqlite", accDBPath)
-	if err != nil {
-		return nil, fmt.Errorf("acc.db open failed: %v", err)
-	}
-	defer func() {
-		if closeErr := accDB.Close(); closeErr != nil {
-			log.Printf("Failed to close accDB: %v", closeErr)
-		}
-	}()
-
-	rows, err := accDB.Query("SELECT id FROM users")
+	rows, err := db.Query("SELECT id FROM users")
 	if err != nil {
 		return nil, fmt.Errorf("users query failed: %v", err)
 	}
@@ -918,6 +920,8 @@ func writeWeatherResponse(w http.ResponseWriter, status int, body []byte) {
 func mergeWeatherResponse(regionKey string, upstream map[string]interface{}) (map[string]interface{}, error) {
 	weatherCacheMu.Lock()
 	defer weatherCacheMu.Unlock()
+
+	pruneWeatherCacheLocked(time.Now())
 
 	mutable := deepCopyMap(upstream)
 
@@ -1537,16 +1541,6 @@ func getUserIDFromSession(r *http.Request) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("unauthorized: invalid session")
 	}
-
-	db, err := sql.Open("sqlite", "./database/acc.db")
-	if err != nil {
-		return "", fmt.Errorf("database error: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
 
 	var id string
 	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&id)

@@ -28,6 +28,8 @@ document.getElementById("openStatusModal").addEventListener("click", () => {
     document.getElementById("menuModal")?.classList.add("hidden");
     document.getElementById("statusModal").classList.remove("hidden");
 
+    loadJsVersionsOnce();
+
     checkApi("/api/ping", "statusPing", "HEAD");
     checkApi("/api/weather", "statusWeather", "HEAD");
     checkApi("/api/schedule", "statusSchedule", "HEAD");
@@ -67,17 +69,20 @@ async function fetchJsVersion(filename, id) {
     }
 }
 
-fetchJsVersion("account.js", "account.js");
-fetchJsVersion("calendar.js", "calendar.js");
-fetchJsVersion("devtools.js", "devtools.js");
-fetchJsVersion("passkey.js", "passkey.js");
-fetchJsVersion("script.js", "script.js");
-fetchJsVersion("shift_modal.js", "shift_modal.js");
-fetchJsVersion("shift_parser.js", "shift_parser.js");
-fetchJsVersion("status.js", "status.js");
-fetchJsVersion("subscription.js", "subscription.js");
-fetchJsVersion("subscription_calendar.js", "subscription_calendar.js");
-fetchJsVersion("tabdock_about.js", "tabdock_about.js");
-fetchJsVersion("toast.js", "toast.js");
-fetchJsVersion("ui_visibility.js", "ui_visibility.js");
-fetchJsVersion("weather.js", "weather.js");
+// バージョン取得は各JSファイルの再ダウンロードを伴うため、
+// 起動時ではなくステータスモーダルを最初に開いたときに1回だけ実行する。
+let jsVersionsLoaded = false;
+function loadJsVersionsOnce() {
+    if (jsVersionsLoaded) return;
+    jsVersionsLoaded = true;
+
+    const files = [
+        "account.js", "calendar.js", "common.js", "devtools.js", "passkey.js",
+        "script.js", "shift_modal.js", "shift_parser.js", "status.js",
+        "subscription.js", "subscription_calendar.js", "tabdock_about.js",
+        "toast.js", "ui_visibility.js", "weather.js"
+    ];
+    for (const file of files) {
+        fetchJsVersion(file, file);
+    }
+}

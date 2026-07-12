@@ -234,6 +234,8 @@ function saveDebugLogToStorage() {
     }
 }
 
+// デバッグログに1件追加する。console には出力しない
+// (console キャプチャ有効時に再帰・二重記録になるため)。
 function addDebugLog(level, message, data = null) {
     const timestamp = new Date().toISOString();
     const logEntry = { timestamp, level, message, data };
@@ -242,106 +244,43 @@ function addDebugLog(level, message, data = null) {
         debugLog = debugLog.slice(0, maxLogEntries);
     }
     saveDebugLogToStorage();
-
-    // Auto-scroll if modal is open
-    const entriesContainer = document.getElementById('debugLogEntries');
-    if (entriesContainer) {
-        // We can't easily append just one element because of the current rendering logic (innerHTML replacement),
-        // so for now we rely on the user refreshing or the next render cycle. 
-        // Real-time update would require changing renderDebugLogEntries to append.
-        // For this iteration, simply saving is enough, UI refresh happens on interaction or we can trigger it.
-        // Let's trigger a refresh if the modal is open and we have the refresh function available?
-        // Actually, pure data update is fine for background logs. 
-    }
 }
 
-// --- Console Capture ---
+// 既存コードとの互換用エイリアス
+const addDebugLogSafe = addDebugLog;
+
+// --- Console / Network Capture ---
+// console と fetch の乗っ取りは呼び出しごとに localStorage への同期書き込みが
+// 発生するため、既定では無効。デバッグログモーダルのトグルで明示的に有効化する。
+const STORAGE_KEY_DEBUG_CAPTURE = 'tabdock_debug_capture';
+
 const originalConsole = {
     log: console.log,
     info: console.info,
     warn: console.warn,
     error: console.error
 };
+const originalFetch = window.fetch;
 
-function captureConsole() {
-    function proxyConsole(method, level) {
-        console[method] = (...args) => {
-            originalConsole[method].apply(console, args); // Keep original behavior
-            // Avoid infinite loop if addDebugLog uses console
-            try {
-                const message = args.map(arg => {
-                    if (typeof arg === 'object') {
-                        try {
-                            return JSON.stringify(arg);
-                        } catch (e) {
-                            return String(arg);
-                        }
-                    }
-                    return String(arg);
-                }).join(' ');
-
-                // Don't call addDebugLog here directly if it calls console.log, 
-                // but our modified addDebugLog REMOVED the console.log call to avoid loop?
-                // Wait, the original addDebugLog had console.log. We must remove it or use originalConsole.log
-
-                // Let's modify addDebugLog to NOT use console.log, or use originalConsole.log
-                // *Self-correction*: I need to modify addDebugLog in the previous chunk or this one to use originalConsole.
-            } catch (e) {
-                originalConsole.error('Error in console proxy:', e);
-            }
-        };
-    }
-    // formatting issue in thought process, implementing below
+function isDebugCaptureEnabled() {
+    return localStorage.getItem(STORAGE_KEY_DEBUG_CAPTURE) === '1';
 }
-
-// We need to redefine addDebugLog to NOT use global console.log to avoid recursion if we hook console.log
-// So I will replace addDebugLog completely.
-
-function addDebugLogSafe(level, message, data = null) {
-    const timestamp = new Date().toISOString();
-    const logEntry = { timestamp, level, message, data };
-    debugLog.unshift(logEntry);
-    if (debugLog.length > maxLogEntries) {
-        debugLog = debugLog.slice(0, maxLogEntries);
-    }
-    saveDebugLogToStorage();
-
-    // Use original console to avoid recursion
-    if (originalConsole[level] || originalConsole.log) {
-        const logFn = originalConsole[level] || originalConsole.log;
-        // Don't log to console again if it came FROM console capture (circular check needed?)
-        // Actually, if we capture console, we should distinguish sources.
-        // For simplicity: addDebugLog is for INTERNAL app logs. 
-        // If we capture console, console.log calls addDebugLog.
-        // So addDebugLog should NOT call console.log, OR we strictly separate them.
-        // Better approach: addDebugLog writes to array/storage. 
-        // Console proxy writes to console (naturally) AND calls addDebugLog.
-        // So addDebugLog should NOT write to console to avoid duplication/recursion.
-    }
-}
-
-// Redefine addDebugLog to match the safe version
-addDebugLog = addDebugLogSafe;
 
 function initConsoleCapture() {
     ['log', 'info', 'warn', 'error'].forEach(method => {
         console[method] = (...args) => {
             originalConsole[method].apply(console, args);
-            // safe conversion of args
             const msg = args.map(a =>
                 typeof a === 'object' ? (a instanceof Error ? a.stack : (JSON.stringify(a) || String(a))) : String(a)
             ).join(' ');
 
-            // Map console levels to debugLog levels
             const levelMap = { log: 'info', info: 'info', warn: 'warn', error: 'error' };
-            addDebugLogSafe(levelMap[method], `[Console] ${msg.substring(0, 200)}${msg.length > 200 ? '...' : ''}`, args.length > 1 ? args : null);
+            addDebugLog(levelMap[method], `[Console] ${msg.substring(0, 200)}${msg.length > 200 ? '...' : ''}`, args.length > 1 ? args : null);
         };
     });
-    addDebugLogSafe('info', 'Console capture initialized');
+    addDebugLog('info', 'Console capture initialized');
 }
 
-// --- Network Capture ---
-const originalFetch = window.fetch;
 function initNetworkCapture() {
     window.fetch = async (...args) => {
         const [resource, config] = args;
@@ -355,30 +294,49 @@ function initNetworkCapture() {
             const status = response.status;
             const level = status >= 400 ? 'error' : 'info';
 
-            addDebugLogSafe(level, `[Fetch] ${method} ${url} (${status}) - ${time}ms`);
+            addDebugLog(level, `[Fetch] ${method} ${url} (${status}) - ${time}ms`);
             return response;
         } catch (error) {
             const time = Math.round(performance.now() - start);
-            addDebugLogSafe('error', `[Fetch] ${method} ${url} FAILED - ${time}ms`, error.message);
+            addDebugLog('error', `[Fetch] ${method} ${url} FAILED - ${time}ms`, error.message);
             throw error;
         }
     };
-    addDebugLogSafe('info', 'Network capture initialized');
+    addDebugLog('info', 'Network capture initialized');
+}
+
+function setDebugCapture(enabled) {
+    if (enabled) {
+        localStorage.setItem(STORAGE_KEY_DEBUG_CAPTURE, '1');
+        initConsoleCapture();
+        initNetworkCapture();
+    } else {
+        localStorage.removeItem(STORAGE_KEY_DEBUG_CAPTURE);
+        // originalFetch/originalConsole は account.js 等によるラップ後の状態を
+        // 保存しているため、復元してもそれらの機能は失われない
+        ['log', 'info', 'warn', 'error'].forEach(method => {
+            console[method] = originalConsole[method];
+        });
+        window.fetch = originalFetch;
+        addDebugLog('info', 'Debug capture disabled');
+    }
 }
 
 // --- Global Error Capture ---
+// 未捕捉エラーの記録は低頻度かつ有用なので常時有効。
 function initErrorCapture() {
     window.addEventListener('error', (event) => {
-        addDebugLogSafe('error', `[Uncaught] ${event.message}`, event.error ? event.error.stack : null);
+        addDebugLog('error', `[Uncaught] ${event.message}`, event.error ? event.error.stack : null);
     });
     window.addEventListener('unhandledrejection', (event) => {
-        addDebugLogSafe('error', `[Unhandled Promise] ${event.reason}`, event.reason);
+        addDebugLog('error', `[Unhandled Promise] ${event.reason}`, event.reason);
     });
 }
 
-// Initialize captures
-initConsoleCapture();
-initNetworkCapture();
+if (isDebugCaptureEnabled()) {
+    initConsoleCapture();
+    initNetworkCapture();
+}
 initErrorCapture();
 
 function checkJavaScriptLoadStatus() {
@@ -1410,6 +1368,10 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
                         <option value="100">100</option>
                     </select>
                 </label>
+                <label class="flex items-center gap-1" title="有効にすると console と fetch の全呼び出しをデバッグログへ記録します (パフォーマンスに影響)">
+                    <input type="checkbox" id="debugCaptureToggle" ${isDebugCaptureEnabled() ? 'checked' : ''}>
+                    <span>console/fetch記録</span>
+                </label>
                 <div class="ml-auto flex gap-2">
                     <button id="debugLogCopyBtn" class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white">コピー</button>
                     <button id="debugLogDownloadBtn" class="px-3 py-1 rounded bg-slate-600 hover:bg-slate-500 text-white">JSON出力</button>
@@ -1446,6 +1408,14 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
 
     levelSelect.addEventListener('change', refresh);
     limitSelect.addEventListener('change', refresh);
+
+    content.querySelector('#debugCaptureToggle')?.addEventListener('change', (event) => {
+        setDebugCapture(event.target.checked);
+        Toast?.fire({
+            icon: 'info',
+            title: event.target.checked ? 'console/fetchの記録を開始しました' : 'console/fetchの記録を停止しました'
+        });
+    });
 
     clearBtn.addEventListener('click', async () => {
         const result = await Swal.fire({
