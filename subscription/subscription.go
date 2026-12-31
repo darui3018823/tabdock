@@ -77,11 +77,16 @@ func calculateNextPaymentDate(current time.Time, billingCycle string) (time.Time
 // billingLocation is the timezone whose calendar day decides whether a payment is overdue.
 var billingLocation = time.FixedZone("JST", 9*60*60)
 
+// dateOnly drops the time and offset, keeping the calendar date t was written with.
+func dateOnly(t time.Time) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
 // startOfBillingDay returns today's date in billingLocation as midnight UTC,
 // which is how date-only payment dates are stored.
 func startOfBillingDay(now time.Time) time.Time {
-	year, month, day := now.In(billingLocation).Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return dateOnly(now.In(billingLocation))
 }
 
 // RenewOverduePayments advances subscriptions whose payment date is before today.
@@ -129,7 +134,7 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
 			return nil, err
 		}
 
-		nextDate := sub.NextPaymentDate
+		nextDate := dateOnly(sub.NextPaymentDate)
 		var ok bool
 		// Loop until the next payment date is today or later
 		for nextDate.Before(today) {

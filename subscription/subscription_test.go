@@ -6,6 +6,8 @@ package subscription
 
 import (
 	"database/sql"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +75,19 @@ func TestRenewOverduePayments(t *testing.T) {
 				t.Errorf("next payment = %s, want %s", got.Format(time.DateOnly), tt.want.Format(time.DateOnly))
 			}
 		})
+	}
+}
+
+func TestDecodeSubscriptionBodyKeepsCalendarDate(t *testing.T) {
+	want := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	for _, in := range []string{"2026-12-30", "2026-12-30T00:00:00Z", "2026-12-30T00:00:00+09:00", "2026-12-30T22:00:00-05:00"} {
+		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"nextPaymentDate":"`+in+`"}`))
+		sub, err := decodeSubscriptionBody(req)
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		if !sub.NextPaymentDate.Equal(want) {
+			t.Errorf("%s decoded to %s, want %s", in, sub.NextPaymentDate, want)
+		}
 	}
 }

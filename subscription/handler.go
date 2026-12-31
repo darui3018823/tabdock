@@ -57,7 +57,7 @@ func decodeSubscriptionBody(r *http.Request) (*Subscription, error) {
 				return nil, fmt.Errorf("invalid nextPaymentDate format")
 			}
 		}
-		raw["nextPaymentDate"] = t
+		raw["nextPaymentDate"] = dateOnly(t)
 	}
 
 	jsonData, err := json.Marshal(raw)
