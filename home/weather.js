@@ -3,9 +3,7 @@
 // Packages and other third-party materials used in this repository are subject to their respective licenses and copyrights.
 // This code Version: 4.4.0_weather-r3
 
-let weatherDetailData = [];
 let weatherData = null;
-let weatherDetailParsedData = {};
 
 async function fetchWeather() {
     let tempAlertShown = false;
@@ -43,7 +41,6 @@ async function fetchWeather() {
 
         weatherData = JSON.parse(data.body.main_data);
         const forecasts = weatherData.forecasts;
-        weatherDetailData = forecasts;
 
         const fetchedAt = data.body.fetched_at || data.body.fetchedAt;
         if (fetchedAt) {
@@ -109,9 +106,6 @@ async function fetchWeather() {
             }
         }
 
-        const parsed = JSON.parse(data.body.main_data);
-        weatherDetailData = parsed.forecasts;
-        weatherOverview = parsed.description.bodyText || "";
 
         if (todayTempEl && todayTelopEl && forecasts[0]?.temperature) {
             const max = forecasts[0].temperature.max;
@@ -214,26 +208,26 @@ function showDetail(key, label, detail, overview) {
 
             return `
                 <div class="flex items-center gap-3">
-                    <div class="w-20 text-xs text-white/80">${label}時</div>
+                    <div class="w-20 text-xs text-white/80">${escapeHtml(label)}時</div>
                     <div class="flex-1 bg-white/10 rounded-full h-2 overflow-hidden">
                         <div class="h-full ${intensityClass}" style="width:${safeValue}%"></div>
                     </div>
-                    <div class="w-12 text-xs text-right ${textClass}">${percent || '--%'}</div>
+                    <div class="w-12 text-xs text-right ${textClass}">${escapeHtml(percent || '--%')}</div>
                 </div>
             `;
         }).join("");
 
     modalTitle.textContent = `${label} の天気の詳細`;
     modalText.innerHTML = `
-        <p><strong>天気:</strong> ${detail.weather}</p>
-        <p><strong>風:</strong> ${detail.wind}</p>
-        <p><strong>波:</strong> ${detail.wave}</p>
+        <p><strong>天気:</strong> ${escapeHtml(detail.weather)}</p>
+        <p><strong>風:</strong> ${escapeHtml(detail.wind)}</p>
+        <p><strong>波:</strong> ${escapeHtml(detail.wave)}</p>
         <div class="mt-2">
             <div class="font-semibold text-sm mb-1">降水確率</div>
             <div class="space-y-1">${rainHtml}</div>
         </div>
         <hr class="my-2 border-gray-600" />
-        <p><strong>概況:</strong><br>${overview || "情報なし"}</p>
+        <p><strong>概況:</strong><br>${escapeHtml(overview || "情報なし").replace(/\n/g, '<br>')}</p>
     `;
 
     modal.classList.remove("hidden");
@@ -251,51 +245,17 @@ document.addEventListener("DOMContentLoaded", () => {
     fetchWeather();
     setInterval(fetchWeather, 60 * 60 * 1000);
 
-    const locationBtn = document.getElementById("locationBtn");
-    if (locationBtn) {
-        locationBtn.addEventListener("click", () => {
-            document.getElementById("locationModal").classList.remove("hidden");
-        });
-    }
-
-    const locationSave = document.getElementById("saveLocation");
-    if (locationSave) {
-        locationSave.addEventListener("click", () => {
-            const pref = document.getElementById("prefInput").value.trim();
-            const city = document.getElementById("cityInput").value.trim();
-            if (pref && city) {
-                localStorage.setItem("prefname", pref);
-                localStorage.setItem("cityname", city);
-                
-                locationModal.classList.add("hidden");
-                fetchWeather();
-            } else {
-                alert("都道府県名と市区町村名を両方入力してください。");
-            }
-        });
-    }
-
-    const closeBtns = document.querySelectorAll(".closeModalBtn");
-    closeBtns.forEach(btn => {
-        btn.addEventListener("click", closeModal);
-    });
-
     const locationModal = document.getElementById("locationModal");
-    const openLocationModalBtn = document.getElementById("openLocationModalBtn"); // 地域選択を開くボタン（仮）
-    document.getElementById("closeLocationModal")?.addEventListener("click", closeLocationModal);
-    document.getElementById("modalCloseBtn")?.addEventListener("click", closeWeatherDetailModal);
+    const openLocationModalBtn = document.getElementById("openLocationModalBtn");
     const saveLocationBtn = document.getElementById("saveLocationBtn");
+
+    document.getElementById("closeLocationModal")?.addEventListener("click", closeLocationModal);
 
     if (openLocationModalBtn) {
         openLocationModalBtn.addEventListener("click", () => {
             locationModal.classList.remove("hidden");
         });
     }
-
-    document.getElementById("closeLocationModal")?.addEventListener("click", () => {
-        document.getElementById("locationModal")?.classList.add("hidden");
-    });
-    
 
     if (saveLocationBtn) {
         saveLocationBtn.addEventListener("click", () => {
@@ -314,19 +274,5 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    document.getElementById("todayDetailBtn").onclick = () => {
-        showDetail("today", "今日", weatherData.forecasts[0].detail, weatherData.description.bodyText);
-    };
-    
-    document.getElementById("tomorrowDetailBtn").onclick = () => {
-        showDetail("tomorrow", "明日", weatherData.forecasts[1].detail, weatherData.description.bodyText);
-    };
-    
-    document.getElementById("dayafterDetailBtn").onclick = () => {
-        showDetail("dayafter", "明後日", weatherData.forecasts[2].detail, weatherData.description.bodyText);
-    };    
+    // 天気詳細ボタンのハンドラは天気取得成功後に setWeatherDetailEvents() で設定される
 });
-
-function closeWeatherDetailModal() {
-    document.getElementById("weatherDetailModal")?.classList.add("hidden");
-}

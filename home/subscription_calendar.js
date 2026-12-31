@@ -3,6 +3,9 @@
 // Packages and other third-party materials used in this repository are subject to their respective licenses and copyrights.
 // This code Version: 5.25.x_subsccal-r2
 
+// common.js が提供する共有エスケープ（module は classic script より後に実行されるため参照可能）
+const escapeHtml = (value) => window.escapeHtml(value);
+
 class SubscriptionCalendarManager {
     constructor() {
         this.subscriptions = [];
@@ -64,16 +67,7 @@ class SubscriptionCalendarManager {
     }
 
     getUsername() {
-        if (window.getLoggedInUser) {
-            const user = window.getLoggedInUser();
-            if (user && user.username) return user.username;
-        }
-        const stored = localStorage.getItem('tabdock_user');
-        if (stored) {
-            const user = JSON.parse(stored);
-            if (user && user.username) return user.username;
-        }
-        return null;
+        return window.getLoggedInUsername();
     }
 
     registerGlobalListeners() {
@@ -133,9 +127,9 @@ class SubscriptionCalendarManager {
             content.className = 'flex justify-between items-start';
             content.innerHTML = `
                 <div class="flex-grow">
-                    <div class="text-sm font-semibold">${this.truncateByDisplayWidth(sub.serviceName || '', 20)}</div>
+                    <div class="text-sm font-semibold">${escapeHtml(this.truncateByDisplayWidth(sub.serviceName || '', 20))}</div>
                     <div class="text-xs text-white/70">
-                        ${sub.amount} ${sub.currency} / ${this.formatBillingCycle(sub.billingCycle)}
+                        ${escapeHtml(sub.amount)} ${escapeHtml(sub.currency)} / ${escapeHtml(this.formatBillingCycle(sub.billingCycle))}
                     </div>
                 </div>
                 <div class="ml-2">
@@ -249,7 +243,7 @@ class SubscriptionCalendarManager {
                     <div class="grid gap-3 md:grid-cols-3">
                         <div>
                             <label class="block text-xs text-white/70 mb-1">キーワード</label>
-                            <input id="subscriptionFilterText" type="text" value="${this.filters.keyword}" placeholder="サービス名で絞り込み"
+                            <input id="subscriptionFilterText" type="text" value="${escapeHtml(this.filters.keyword)}" placeholder="サービス名で絞り込み"
                                 class="w-full rounded bg-black/30 border border-white/10 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none" />
                         </div>
                         <div>
@@ -273,34 +267,7 @@ class SubscriptionCalendarManager {
                 </div>
 
                 <div id="subscriptionListContent" class="space-y-3 mb-6 flex-1">
-                    ${this.getFilteredSubscriptions().map(sub => `
-                        <div class="bg-black/20 p-4 rounded-lg hover:bg-black/30 cursor-pointer transition-colors subscription-item group" data-id="${sub.id || ''}">
-                            <div class="flex justify-between items-start">
-                                <div class="flex-grow">
-                                    <div class="font-semibold text-lg flex items-center">
-                                        ${sub.serviceName || ''}
-                                        ${sub.status === 'active' ?
-                '<span class="ml-2 text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded-full">有効</span>' :
-                '<span class="ml-2 text-xs px-2 py-0.5 bg-red-500/20 text-red-400 rounded-full">無効</span>'
-            }
-                                    </div>
-                                    <div class="text-sm text-white/70 mt-1">
-                                        プラン: ${sub.planName || '未設定'}
-                                    </div>
-                                    <div class="text-sm text-white/70">
-                                        次回支払: ${sub.nextPaymentDate ? new Date(sub.nextPaymentDate).toLocaleDateString() : '未設定'}
-                                    </div>
-                                </div>
-                                <div class="text-right">
-                                    <div class="text-lg font-semibold">${sub.amount || 0} ${sub.currency || 'JPY'}</div>
-                                    <div class="text-sm text-white/70">${this.formatBillingCycle(sub.billingCycle || 'monthly')}</div>
-                                    <button class="mt-2 px-3 py-1 text-xs text-blue-400 hover:bg-blue-400/10 rounded-full">
-                                        詳細を表示 →
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    `).join('')}
+                    ${this.getFilteredSubscriptions().map(sub => this.renderSubscriptionItem(sub)).join('')}
                 </div>
 
                 <div class="border-t border-gray-700 pt-4">
@@ -357,7 +324,43 @@ class SubscriptionCalendarManager {
             }
         });
 
-        const subscriptionItems = subscriptionListModal.querySelectorAll('.subscription-item');
+        this.bindSubscriptionItemEvents(subscriptionListModal);
+    }
+
+    // サブスク一覧カード1件分のHTML。動的な値は必ずエスケープする。
+    renderSubscriptionItem(sub) {
+        return `
+            <div class="bg-black/20 p-4 rounded-lg hover:bg-black/30 cursor-pointer transition-colors subscription-item group" data-id="${escapeHtml(sub.id ?? '')}">
+                <div class="flex justify-between items-start">
+                    <div class="flex-grow">
+                        <div class="font-semibold text-lg flex items-center">
+                            ${escapeHtml(sub.serviceName || '')}
+                            ${sub.status === 'active' ?
+                '<span class="ml-2 text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded-full">有効</span>' :
+                '<span class="ml-2 text-xs px-2 py-0.5 bg-red-500/20 text-red-400 rounded-full">無効</span>'
+            }
+                        </div>
+                        <div class="text-sm text-white/70 mt-1">
+                            プラン: ${escapeHtml(sub.planName || '未設定')}
+                        </div>
+                        <div class="text-sm text-white/70">
+                            次回支払: ${sub.nextPaymentDate ? new Date(sub.nextPaymentDate).toLocaleDateString() : '未設定'}
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-lg font-semibold">${escapeHtml(sub.amount || 0)} ${escapeHtml(sub.currency || 'JPY')}</div>
+                        <div class="text-sm text-white/70">${escapeHtml(this.formatBillingCycle(sub.billingCycle || 'monthly'))}</div>
+                        <button class="mt-2 px-3 py-1 text-xs text-blue-400 hover:bg-blue-400/10 rounded-full">
+                            詳細を表示 →
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    bindSubscriptionItemEvents(rootEl) {
+        const subscriptionItems = rootEl.querySelectorAll('.subscription-item');
         subscriptionItems.forEach(item => {
             item.addEventListener('click', () => {
                 const subId = item.dataset.id;
@@ -415,12 +418,12 @@ class SubscriptionCalendarManager {
 
         if (currencies.length === 1) {
             const currency = currencies[0];
-            return `${currencyTotals[currency].toLocaleString()} ${currency}`;
+            return `${currencyTotals[currency].toLocaleString()} ${escapeHtml(currency)}`;
         }
 
         return currencies
             .sort()
-            .map(currency => `${currencyTotals[currency].toLocaleString()} ${currency}`)
+            .map(currency => `${currencyTotals[currency].toLocaleString()} ${escapeHtml(currency)}`)
             .join('   /   ');
     }
 
@@ -447,7 +450,7 @@ class SubscriptionCalendarManager {
 
         const modalHtml = `
             <div class="td-modal-panel td-modal-lg max-h-screen overflow-y-auto">
-                <h2 class="text-xl font-bold mb-6">${sub.serviceName} - ${sub.planName}</h2>
+                <h2 class="text-xl font-bold mb-6">${escapeHtml(sub.serviceName)} - ${escapeHtml(sub.planName)}</h2>
 
                 <div class="space-y-6">
                     <div class="bg-black/20 rounded-lg p-4">
@@ -455,11 +458,11 @@ class SubscriptionCalendarManager {
                         <div class="grid grid-cols-2 gap-4">
                             <div>
                                 <div class="text-white/70 text-sm">金額</div>
-                                <div class="text-lg">${sub.amount} ${sub.currency}</div>
+                                <div class="text-lg">${escapeHtml(sub.amount)} ${escapeHtml(sub.currency)}</div>
                             </div>
                             <div>
                                 <div class="text-white/70 text-sm">支払いサイクル</div>
-                                <div class="text-lg">${this.formatBillingCycle(sub.billingCycle)}</div>
+                                <div class="text-lg">${escapeHtml(this.formatBillingCycle(sub.billingCycle))}</div>
                             </div>
                         </div>
                     </div>
@@ -486,7 +489,7 @@ class SubscriptionCalendarManager {
                         <h3 class="text-lg font-semibold mb-3">ステータス</h3>
                         <div class="flex items-center justify-between">
                             <div class="text-lg ${sub.status === 'active' ? 'text-green-400' : 'text-red-400'}">
-                                ${this.formatStatus(sub.status)}
+                                ${escapeHtml(this.formatStatus(sub.status))}
                             </div>
                             <button id="toggleStatus" class="px-4 py-2 ${sub.status === 'active' ? 'bg-yellow-600 hover:bg-yellow-500' : 'bg-green-600 hover:bg-green-500'} rounded transition-colors text-sm">
                                 ${sub.status === 'active' ? '無効にする' : '有効にする'}
@@ -579,7 +582,7 @@ class SubscriptionCalendarManager {
             }
         };
 
-        const methodInfo = methods[method] || { text: method };
+        const methodInfo = methods[method] || { text: escapeHtml(method) };
 
         if (methodInfo.logo) {
             return `
@@ -598,12 +601,12 @@ class SubscriptionCalendarManager {
 
         let html = '<div class="text-sm text-gray-400 mt-1">';
         if (method === 'CC' && details.cardLastFour) {
-            html += `末尾4桁: ${details.cardLastFour}`;
+            html += `末尾4桁: ${escapeHtml(details.cardLastFour)}`;
         } else if (method === 'PayPal' && details.paypalEmail) {
-            html += `メール: ${details.paypalEmail}`;
+            html += `メール: ${escapeHtml(details.paypalEmail)}`;
         } else if (method === 'Other') {
-            if (details.methodName) html += details.methodName;
-            if (details.label) html += ` (${details.label})`;
+            if (details.methodName) html += escapeHtml(details.methodName);
+            if (details.label) html += ` (${escapeHtml(details.label)})`;
         }
         html += '</div>';
         return html;
@@ -612,7 +615,7 @@ class SubscriptionCalendarManager {
     formatStatus(status) {
         const statuses = {
             'active': '有効',
-            'cancelled': 'キャンセル済み',
+            'canceled': 'キャンセル済み',
             'expired': '期限切れ'
         };
         return statuses[status] || status;
@@ -655,7 +658,7 @@ class SubscriptionCalendarManager {
 
         const result = await Swal.fire({
             title: `サブスクリプションの${actionText}`,
-            html: `「<b>${sub.serviceName}</b>」を${actionText}しますか？<br><small>${newStatus === 'inactive' ? 'カレンダーの支払い予定には表示されなくなります。' : 'カレンダーの支払い予定に表示されます。'}</small>`,
+            html: `「<b>${escapeHtml(sub.serviceName)}</b>」を${actionText}しますか？<br><small>${newStatus === 'inactive' ? 'カレンダーの支払い予定には表示されなくなります。' : 'カレンダーの支払い予定に表示されます。'}</small>`,
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: actionText,
@@ -706,7 +709,7 @@ class SubscriptionCalendarManager {
     async handleDelete(sub, detailModalEl) {
         const result = await Swal.fire({
             title: 'サブスクリプションの削除',
-            html: `このサブスクリプション「<b>${sub.serviceName}</b>」を完全に削除します。<br>この操作は元に戻せません。実行しますか？`,
+            html: `このサブスクリプション「<b>${escapeHtml(sub.serviceName)}</b>」を完全に削除します。<br>この操作は元に戻せません。実行しますか？`,
             icon: 'warning',
             showCancelButton: true,
             confirmButtonText: '削除する',
@@ -758,57 +761,9 @@ class SubscriptionCalendarManager {
             return;
         }
 
-        container.innerHTML = filtered.map(sub => `
-            <div class="bg-black/20 p-4 rounded-lg hover:bg-black/30 cursor-pointer transition-colors subscription-item group" data-id="${sub.id || ''}">
-                <div class="flex justify-between items-start">
-                    <div class="flex-grow">
-                        <div class="font-semibold text-lg flex items-center">
-                            ${sub.serviceName || ''}
-                            ${sub.status === 'active' ?
-                '<span class="ml-2 text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded-full">有効</span>' :
-                '<span class="ml-2 text-xs px-2 py-0.5 bg-red-500/20 text-red-400 rounded-full">無効</span>'
-            }
-                        </div>
-                        <div class="text-sm text-white/70 mt-1">
-                            プラン: ${sub.planName || '未設定'}
-                        </div>
-                        <div class="text-sm text-white/70">
-                            次回支払: ${sub.nextPaymentDate ? new Date(sub.nextPaymentDate).toLocaleDateString() : '未設定'}
-                        </div>
-                    </div>
-                    <div class="text-right">
-                        <div class="text-lg font-semibold">${sub.amount || 0} ${sub.currency || 'JPY'}</div>
-                        <div class="text-sm text-white/70">${this.formatBillingCycle(sub.billingCycle || 'monthly')}</div>
-                        <button class="mt-2 px-3 py-1 text-xs text-blue-400 hover:bg-blue-400/10 rounded-full">
-                            詳細を表示 →
-                        </button>
-                    </div>
-                </div>
-            </div>
-        `).join('');
+        container.innerHTML = filtered.map(sub => this.renderSubscriptionItem(sub)).join('');
 
-        const subscriptionItems = listModal.querySelectorAll('.subscription-item');
-        subscriptionItems.forEach(item => {
-            item.addEventListener('click', () => {
-                const subId = item.dataset.id;
-                const subscription = this.subscriptions.find(s => String(s.id) === String(subId));
-                if (subscription) {
-                    this.showSubscriptionDetail(subscription);
-                }
-            });
-
-            const detailButton = item.querySelector('.text-blue-400');
-            if (detailButton) {
-                detailButton.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const subId = item.dataset.id;
-                    const subscription = this.subscriptions.find(s => String(s.id) === String(subId));
-                    if (subscription) {
-                        this.showSubscriptionDetail(subscription);
-                    }
-                });
-            }
-        });
+        this.bindSubscriptionItemEvents(listModal);
 
         this.applyListScrollLimit(listModal);
     }
@@ -887,12 +842,12 @@ class SubscriptionCalendarManager {
                         <div class="grid gap-4">
                             <div>
                                 <label class="block text-white/70 text-sm mb-1">サービス名</label>
-                                <input type="text" name="serviceName" value="${sub.serviceName}" 
+                                <input type="text" name="serviceName" value="${escapeHtml(sub.serviceName)}"
                                     class="w-full bg-gray-700 text-white rounded px-3 py-2">
                             </div>
                             <div>
                                 <label class="block text-white/70 text-sm mb-1">プラン名</label>
-                                <input type="text" name="planName" value="${sub.planName}" 
+                                <input type="text" name="planName" value="${escapeHtml(sub.planName)}"
                                     class="w-full bg-gray-700 text-white rounded px-3 py-2">
                             </div>
                         </div>
@@ -902,7 +857,7 @@ class SubscriptionCalendarManager {
                         <div class="grid gap-4">
                             <div>
                                 <label class="block text-white/70 text-sm mb-1">支払い金額</label>
-                                <input type="number" name="amount" value="${sub.amount}" 
+                                <input type="number" name="amount" value="${escapeHtml(sub.amount)}"
                                     class="w-full bg-gray-700 text-white rounded px-3 py-2">
                             </div>
                             <div>
@@ -940,7 +895,7 @@ class SubscriptionCalendarManager {
                             <div id="additionalPaymentFields"></div>
                             <div id="nextPaymentDateContainer">
                                 <label class="block text-white/70 text-sm mb-1">次回支払い日</label>
-                                <input type="date" name="nextPaymentDate" value="${sub.nextPaymentDate.split('T')[0]}" 
+                                <input type="date" name="nextPaymentDate" value="${escapeHtml(sub.nextPaymentDate.split('T')[0])}"
                                     class="w-full bg-gray-700 text-white rounded px-3 py-2">
                             </div>
                         </div>
@@ -1012,7 +967,7 @@ class SubscriptionCalendarManager {
             nextPaymentDateContainer.className = '';
             nextPaymentDateContainer.innerHTML = `
                 <label class="block text-white/70 text-sm mb-1">次回支払い日</label>
-                <input type="date" name="nextPaymentDate" value="${existingNextDateValue || sub.nextPaymentDate.split('T')[0]}" 
+                <input type="date" name="nextPaymentDate" value="${escapeHtml(existingNextDateValue || sub.nextPaymentDate.split('T')[0])}"
                     class="w-full bg-gray-700 text-white rounded px-3 py-2">
             `;
 
@@ -1121,7 +1076,7 @@ class SubscriptionCalendarManager {
                 try {
                     await this.loadSubscriptions();
                     const latest = this.subscriptions.find(s => s.id === sub.id);
-                    if (latest && latest.status === 'cancelled' && beforeStatus !== 'cancelled') {
+                    if (latest && latest.status === 'canceled' && beforeStatus !== 'canceled') {
                         if (document.body.contains(editModal)) {
                             document.body.removeChild(editModal);
                         }
@@ -1213,57 +1168,19 @@ class SubscriptionCalendarManager {
         });
     }
 
-    setupNotifications() {
-        setInterval(() => this.checkUpcomingPayments(), 3600000);
-        this.checkUpcomingPayments();
-    }
-
-    async checkUpcomingPayments() {
-        try {
-            const response = await fetch('/api/subscriptions/upcoming');
-            if (!response.ok) return;
-
-            const upcoming = await response.json();
-            upcoming.forEach(sub => {
-                const paymentDate = new Date(sub.nextPaymentDate);
-                const now = new Date();
-                const daysUntilPayment = Math.ceil((paymentDate - now) / (1000 * 60 * 60 * 24));
-
-                if (daysUntilPayment === 3 || daysUntilPayment === 1) {
-                    Swal.fire({
-                        title: 'サブスクリプション支払い予定',
-                        html: `
-                            <p>${sub.serviceName}の支払いが${daysUntilPayment}日後に予定されています。</p>
-                            <p class="mt-2">金額: ${sub.amount} ${sub.currency}</p>
-                        `,
-                        icon: 'info',
-                        toast: true,
-                        position: 'top-end',
-                        showConfirmButton: false,
-                        timer: 10000,
-                        timerProgressBar: true
-                    });
-                }
-            });
-        } catch (error) {
-            console.error('支払い予定チェックエラー:', error);
-        }
-    }
-
     setupAutoPaymentDateUpdate() {
-        if (typeof window.monitorDateChange === 'function') {
-            const originalMonitorDateChange = window.monitorDateChange;
-
-            window.monitorDateChange = () => {
-                originalMonitorDateChange();
-
-                this.updateOverduePaymentDates();
-            };
-        } else {
-            document.addEventListener('DOMContentLoaded', () => {
-                setTimeout(() => this.setupAutoPaymentDateUpdate(), 1000);
-            });
-        }
+        // script.js が日跨ぎ検出時に発火する date:changed を購読して支払い日を更新する。
+        // (以前は window.monitorDateChange をラップしていたが、calendar.js 側の
+        //  実行タイミングの都合で一度も発火しない構造だった)
+        window.addEventListener('date:changed', () => {
+            void this.updateOverduePaymentDates();
+        });
+        // 未ログインで開いた場合は起動時の更新が空振りするため、ログイン後にも更新する
+        window.addEventListener('auth:state-changed', (event) => {
+            if (event.detail?.user) void this.updateOverduePaymentDates();
+        });
+        // 起動時にも一度、期限切れの支払い日を更新する
+        void this.updateOverduePaymentDates();
     }
 
     async updateOverduePaymentDates() {
@@ -1291,7 +1208,7 @@ class SubscriptionCalendarManager {
             const htmlItems = renewalResults.map(result => {
                 const nextDate = result.nextDate || '';
                 const previousDate = result.previousDate ? ` (前回: ${result.previousDate})` : '';
-                return `<li class="swal-subscription-item">${String(result.serviceName || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}の次回支払日を${nextDate}に更新しました${previousDate}</li>`;
+                return `<li class="swal-subscription-item">${escapeHtml(result.serviceName || '')}の次回支払日を${escapeHtml(nextDate)}に更新しました${escapeHtml(previousDate)}</li>`;
             }).join('');
 
             if (typeof Swal !== 'undefined') {
@@ -1303,7 +1220,7 @@ class SubscriptionCalendarManager {
                 });
             }
 
-            await this.loadSubscriptions();
+            await this.handleSubscriptionsUpdated();
 
             if (window.subscriptionManager && typeof window.subscriptionManager.scheduleNotifications === 'function') {
                 await window.subscriptionManager.scheduleNotifications({ reschedule: true });
@@ -1313,31 +1230,6 @@ class SubscriptionCalendarManager {
         }
     }
 
-    calculateNextPaymentDate(currentDate, billingCycle) {
-        const nextDate = new Date(currentDate);
-
-        switch (billingCycle) {
-            case 'monthly':
-                nextDate.setMonth(nextDate.getMonth() + 1);
-                if (nextDate.getDate() !== currentDate.getDate()) {
-                    nextDate.setDate(0);
-                }
-                break;
-
-            case 'yearly':
-                nextDate.setFullYear(nextDate.getFullYear() + 1);
-                if (nextDate.getDate() !== currentDate.getDate()) {
-                    nextDate.setDate(0);
-                }
-                break;
-
-            default:
-                console.warn(`未対応の課金サイクル: ${billingCycle}`);
-                return null;
-        }
-
-        return nextDate;
-    }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

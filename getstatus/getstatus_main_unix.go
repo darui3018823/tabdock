@@ -8,21 +8,16 @@ package getstatus
 
 import (
 	"runtime"
-	"sync"
 )
 
 // Darwin
 func getDarwinStatus() (*PCStatus, error) {
 	status := &PCStatus{}
-	type fieldResult struct {
-		field string
-		value string
-	}
 
 	commands := map[string]string{
 		FieldPC:         `scutil --get ComputerName`,
-		FieldBattery:    `pmset -g batt | grep -Eo "\d+%" | head -1`,
-		FieldWAN:        `ping -c 1 -W 1 1.1.1.1 >/dev/null; if ($?) { "Active" } else { "Offline" }`,
+		FieldBattery:    `pmset -g batt | grep -Eo "[0-9]+%" | head -1`,
+		FieldWAN:        `ping -c 1 -t 1 1.1.1.1 >/dev/null 2>&1 && echo Active || echo Offline`,
 		FieldUptime:     `uptime | awk '{print $3 " " $4 " " $5}'`,
 		FieldCPU:        `ps -A -o %cpu | awk '{s+=$1} END {print s "%"}'`,
 		FieldMem:        `vm_stat | grep "Pages active" | awk '{print $3}'`,
@@ -30,40 +25,7 @@ func getDarwinStatus() (*PCStatus, error) {
 		FieldMainWindow: `osascript -e 'tell application "System Events" to get name of (processes where frontmost is true)'`,
 	}
 
-	results := make(chan fieldResult, len(commands))
-	var wg sync.WaitGroup
-
-	for field, cmd := range commands {
-		wg.Add(1)
-		go func(field, cmd string) {
-			defer wg.Done()
-			results <- fieldResult{field: field, value: runPS(cmd)}
-		}(field, cmd)
-	}
-
-	wg.Wait()
-	close(results)
-
-	for res := range results {
-		switch res.field {
-		case FieldPC:
-			status.PC = res.value
-		case FieldBattery:
-			status.Battery = res.value
-		case FieldWAN:
-			status.WAN = res.value
-		case FieldUptime:
-			status.Uptime = res.value
-		case FieldCPU:
-			status.CPU = res.value
-		case FieldMem:
-			status.Mem = res.value
-		case FieldDriveC:
-			status.DriveC = res.value
-		case FieldMainWindow:
-			status.MainWindow = res.value
-		}
-	}
+	applyFields(status, runCommandsParallel(commands))
 
 	status.GPU0 = StatusNA // macOSでは実装予定なし
 	status.VRAM = StatusNA // macOSでは実装予定なし
@@ -74,62 +36,20 @@ func getDarwinStatus() (*PCStatus, error) {
 // Linux
 func getLinuxStatus() (*PCStatus, error) {
 	status := &PCStatus{}
-	type fieldResult struct {
-		field string
-		value string
-	}
 
 	commands := map[string]string{
 		FieldPC:      `hostname`,
 		FieldBattery: `cat /sys/class/power_supply/BAT0/capacity`,
-		FieldWAN:     `ping -c 1 -W 1 1.1.1.1 >/dev/null; if ($?) { "Active" } else { "Offline" }`,
+		FieldWAN:     `ping -c 1 -W 1 1.1.1.1 >/dev/null 2>&1 && echo Active || echo Offline`,
 		FieldUptime:  `uptime -p`,
-		FieldCPU:     `top -bn1 | grep "Cpu(s)" | awk '{print $2 + $4}' | ForEach-Object { "$_%" }`,
+		FieldCPU:     `top -bn1 | grep "Cpu(s)" | awk '{printf "%.0f%%", $2 + $4}'`,
 		FieldMem:     `free -m | awk 'NR==2{printf "%.0f%% (%dMB/%dMB)", $3*100/$2, $3, $2 }'`,
-		FieldGPU0:    `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | Select-Object -First 1`,
-		FieldVRAM: `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits | ForEach-Object {
-        $p=$_.Split(",");$u=[double]$p[0];$t=[double]$p[1];$pr=[math]::Round(($u/$t)*100,0);
-        "$pr% ($u" + "MiB/$t" + "MiB)"
-    } | Select-Object -First 1`,
-		FieldDriveC: `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
+		FieldGPU0:    `out=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits) && printf '%s\n' "$out" | head -n 1`,
+		FieldVRAM:    `out=$(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits) && printf '%s\n' "$out" | head -n 1 | awk -F', *' '{printf "%d%% (%dMiB/%dMiB)", ($1/$2)*100+0.5, $1, $2}'`,
+		FieldDriveC:  `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
 	}
 
-	results := make(chan fieldResult, len(commands))
-	var wg sync.WaitGroup
-
-	for field, cmd := range commands {
-		wg.Add(1)
-		go func(field, cmd string) {
-			defer wg.Done()
-			results <- fieldResult{field: field, value: runPS(cmd)}
-		}(field, cmd)
-	}
-
-	wg.Wait()
-	close(results)
-
-	for res := range results {
-		switch res.field {
-		case FieldPC:
-			status.PC = res.value
-		case FieldBattery:
-			status.Battery = res.value
-		case FieldWAN:
-			status.WAN = res.value
-		case FieldUptime:
-			status.Uptime = res.value
-		case FieldCPU:
-			status.CPU = res.value
-		case FieldMem:
-			status.Mem = res.value
-		case FieldGPU0:
-			status.GPU0 = res.value
-		case FieldVRAM:
-			status.VRAM = res.value
-		case FieldDriveC:
-			status.DriveC = res.value
-		}
-	}
+	applyFields(status, runCommandsParallel(commands))
 
 	status.MainWindow = StatusNA // Linuxでは未実装
 

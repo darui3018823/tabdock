@@ -24,22 +24,17 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/duo-labs/webauthn/protocol"
 	"github.com/duo-labs/webauthn/webauthn"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
-var (
-	db     *sql.DB
-	dbPath = getEnv("DB_ACC_PATH", "./database/acc.db")
-)
+var db *sql.DB
 
 const (
 	sessionCookieName  = "tabdock_session"
 	deviceIDCookieName = "tabdock_device_id"
-	restoreTokenName   = "tabdock_restore"
 
 	keyUsername     = "username"
 	keyEmail        = "email"
@@ -169,6 +164,8 @@ func initDB() error {
 	var err error
 
 	// データベース接続を開く
+	// NOTE: パスはここで解決する（パッケージ変数で評価すると godotenv.Load() より先に走り .env が効かない）
+	dbPath := getEnv("DB_ACC_PATH", "./database/acc.db")
 	db, err = sql.Open("sqlite", dbPath)
 	if err != nil {
 		log.Printf("データベース接続エラー: %v", err)
@@ -329,7 +326,6 @@ func getRestoreTokenTTL() time.Duration {
 	})
 	return restoreTTL
 }
-
 
 func createSessionCookieValue(username string, now time.Time) (string, time.Time, error) {
 	if strings.TrimSpace(username) == "" {
@@ -965,27 +961,8 @@ func SaveSessionData(username string, data *webauthn.SessionData) {
 
 // FindWebAuthnUserByUsername loads a WebAuthn user with credentials.
 func FindWebAuthnUserByUsername(username string) (*WebAuthnUser, error) {
-	fmt.Printf("[DEBUG] 入力された username: %q\n", username)
-
 	if db == nil {
 		return nil, fmt.Errorf("データベース接続がありません")
-	}
-
-	// デバッグ用：現在登録されているユーザー一覧を表示
-	rows, err := db.Query("SELECT id, username FROM users")
-	if err == nil {
-		fmt.Println("[DEBUG] 現在登録されているユーザー:")
-		for rows.Next() {
-			var id, uname string
-			if scanErr := rows.Scan(&id, &uname); scanErr != nil {
-				fmt.Printf("[WARN] ユーザー読み込み失敗: %v\n", scanErr)
-				continue
-			}
-			fmt.Printf(" - id: %s / username: %q\n", id, uname)
-		}
-		if closeErr := rows.Close(); closeErr != nil {
-			fmt.Printf("[WARN] 行クローズ失敗: %v\n", closeErr)
-		}
 	}
 
 	var dbUser struct {
@@ -998,13 +975,11 @@ func FindWebAuthnUserByUsername(username string) (*WebAuthnUser, error) {
 	}
 
 	row := db.QueryRow("SELECT id, username, display_name, credential_id, credential_public_key, sign_count FROM users WHERE username = ?", username)
-	err = row.Scan(&dbUser.ID, &dbUser.Username, &dbUser.DisplayName, &dbUser.CredentialID, &dbUser.CredentialPubKey, &dbUser.SignCount)
+	err := row.Scan(&dbUser.ID, &dbUser.Username, &dbUser.DisplayName, &dbUser.CredentialID, &dbUser.CredentialPubKey, &dbUser.SignCount)
 	if err != nil {
-		fmt.Printf("[WARN] 該当ユーザーが見つかりませんでした: %v\n", err)
+		log.Printf("[WARN] WebAuthnユーザーが見つかりません: %v", err)
 		return nil, err
 	}
-
-	fmt.Println("[DEBUG] ユーザー見つかりました:", dbUser.Username)
 
 	// WebAuthnUserを構築
 	user := &WebAuthnUser{
@@ -1024,7 +999,6 @@ func FindWebAuthnUserByUsername(username string) (*WebAuthnUser, error) {
 			cred.Authenticator.SignCount = uint32(dbUser.SignCount.Int64)
 		}
 		user.Credentials = append(user.Credentials, cred)
-		fmt.Printf("[DEBUG] 既存credential追加: ID=%s\n", dbUser.CredentialID.String)
 	}
 
 	return user, nil
@@ -1032,8 +1006,6 @@ func FindWebAuthnUserByUsername(username string) (*WebAuthnUser, error) {
 
 // FindUserByUsername returns a WebAuthn User for registration.
 func FindUserByUsername(username string) (*User, error) {
-	fmt.Printf("[DEBUG] 入力された username: %q\n", username)
-
 	if db == nil {
 		return nil, fmt.Errorf("データベース接続がありません")
 	}
@@ -1042,11 +1014,10 @@ func FindUserByUsername(username string) (*User, error) {
 	row := db.QueryRow("SELECT id, username, display_name FROM users WHERE username = ?", username)
 	err := row.Scan(&dbUser.ID, &dbUser.Username, &dbUser.DisplayName)
 	if err != nil {
-		fmt.Printf("[WARN] 該当ユーザーが見つかりませんでした: %v\n", err)
+		log.Printf("[WARN] ユーザーが見つかりません: %v", err)
 		return nil, err
 	}
 
-	fmt.Println("[DEBUG] ユーザー見つかりました:", dbUser.Username)
 	return DBUserToUser(dbUser), nil
 }
 
@@ -1228,8 +1199,8 @@ func handleAuthRestore(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if encodeErr := json.NewEncoder(w).Encode(map[string]interface{}{
-		keySuccess:      true,
-		keyMessage:      "セッションを再発行しました",
+		keySuccess:     true,
+		keyMessage:     "セッションを再発行しました",
 		"restoreToken": restoreToken,
 		"user": map[string]interface{}{
 			keyUsername:     user.Username,
@@ -1299,8 +1270,8 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		Success: true,
 		Message: "アカウントが正常に作成されました",
 		User: map[string]interface{}{
-			keyUsername:   user.Username,
-			keyEmail:      user.Email,
+			keyUsername:  user.Username,
+			keyEmail:     user.Email,
 			"registerId": time.Now().Unix(),
 		},
 	}
@@ -1315,10 +1286,11 @@ func validateAuthRegisterRequest(req AuthRequest) *AuthResponse {
 		}
 	}
 
-	if len(req.Password) < 6 {
+	// パスワード変更時と同一の基準（8文字以上・大文字/小文字/数字を含む）で検証する
+	if err := validatePasswordStrength(req.Password); err != nil {
 		return &AuthResponse{
 			Success: false,
-			Message: "パスワードは6文字以上で入力してください",
+			Message: err.Error(),
 		}
 	}
 
@@ -1359,7 +1331,7 @@ func HandleWebAuthnRegisterStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		user = existingUser
-		fmt.Println("[DEBUG] 既存ユーザーに新しいパスキー追加:", req.Username)
+		log.Printf("[INFO] 既存ユーザーに新しいパスキー追加: %s", req.Username)
 	} else {
 		// 新規ユーザー作成
 		userID := uuid.New().String()
@@ -1373,12 +1345,10 @@ func HandleWebAuthnRegisterStart(w http.ResponseWriter, r *http.Request) {
 
 		// DBに保存
 		if err := insertUser(userID, req.Username, displayName); err != nil {
-			log.Println("リクエストボディ:", req.Username)
-			log.Println("WebAuthnユーザー構造体:", user)
 			http.Error(w, "ユーザー登録失敗", http.StatusInternalServerError)
 			return
 		}
-		fmt.Println("[DEBUG] 新規ユーザー作成:", req.Username)
+		log.Printf("[INFO] 新規ユーザー作成: %s", req.Username)
 	}
 
 	// WebAuthn開始
@@ -1405,12 +1375,10 @@ func HandleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	rawReq, bodyBytes, err := decodeRegisterFinishRequest(w, r)
+	rawReq, err := decodeRegisterFinishRequest(w, r)
 	if err != nil {
 		return
 	}
-
-	fmt.Println("[DEBUG] body:", string(bodyBytes))
 
 	standardReqBytes, err := buildStandardRegisterRequest(rawReq)
 	if err != nil {
@@ -1418,11 +1386,9 @@ func HandleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fmt.Println("[DEBUG] 変換後のリクエスト:", string(standardReqBytes))
-
 	newRequest, err := buildJSONRequest(r, standardReqBytes)
 	if err != nil {
-		fmt.Println("[ERROR] リクエスト再構築失敗:", err)
+		log.Printf("[ERROR] リクエスト再構築失敗: %v", err)
 		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
@@ -1439,24 +1405,10 @@ func HandleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fmt.Printf("[DEBUG] セッションデータ: %+v\n", sessionData)
-	fmt.Printf("[DEBUG] ユーザー情報: %+v\n", user)
-
-	// まずprotocolレベルでパースを試行してエラー詳細を取得
-	parsedCred, parseErr := protocol.ParseCredentialCreationResponseBody(bytes.NewReader(standardReqBytes))
-	if parseErr != nil {
-		fmt.Printf("[ERROR] プロトコルパース失敗: %v\n", parseErr)
-		// パースエラーの詳細を表示
-		fmt.Printf("[ERROR] パースしようとしたデータ: %s\n", string(standardReqBytes))
-	} else {
-		fmt.Printf("[DEBUG] プロトコルパース成功: %+v\n", parsedCred)
-	}
-
-	// FinishRegistrationを実行（newRequestを使用）
 	credential, err := webAuthnInstance.FinishRegistration(user, *sessionData, newRequest)
 	if err != nil {
-		fmt.Printf("[ERROR] FinishRegistration失敗: %v\n", err)
-		http.Error(w, fmt.Sprintf("Failed to finish registration: %v", err), http.StatusInternalServerError)
+		log.Printf("[ERROR] FinishRegistration失敗: %v", err)
+		http.Error(w, "Failed to finish registration", http.StatusInternalServerError)
 		return
 	}
 
@@ -1484,43 +1436,43 @@ type registerFinishRawRequest struct {
 	} `json:"credential"`
 }
 
-func decodeRegisterFinishRequest(w http.ResponseWriter, r *http.Request) (*registerFinishRawRequest, []byte, error) {
+func decodeRegisterFinishRequest(w http.ResponseWriter, r *http.Request) (*registerFinishRawRequest, error) {
 	bodyBytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		http.Error(w, "Failed to read body", http.StatusBadRequest)
-		return nil, nil, err
+		return nil, err
 	}
 
 	var rawReq registerFinishRawRequest
 	if parseErr := json.Unmarshal(bodyBytes, &rawReq); parseErr != nil {
-		fmt.Println("[ERROR] Unmarshal失敗:", parseErr)
+		log.Printf("[ERROR] RegisterFinish Unmarshal失敗: %v", parseErr)
 		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return nil, bodyBytes, parseErr
+		return nil, parseErr
 	}
 	if rawReq.Username == "" {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return nil, bodyBytes, fmt.Errorf("missing username")
+		return nil, fmt.Errorf("missing username")
 	}
 
-	return &rawReq, bodyBytes, nil
+	return &rawReq, nil
 }
 
 func buildStandardRegisterRequest(rawReq *registerFinishRawRequest) ([]byte, error) {
 	rawID, err := base64URLDecode(rawReq.Credential.RawID)
 	if err != nil {
-		fmt.Println("[ERROR] RawID decode失敗:", err)
+		log.Printf("[ERROR] RawID decode失敗: %v", err)
 		return nil, err
 	}
 
 	clientDataJSON, err := base64URLDecode(rawReq.Credential.Response.ClientDataJSON)
 	if err != nil {
-		fmt.Println("[ERROR] ClientDataJSON decode失敗:", err)
+		log.Printf("[ERROR] ClientDataJSON decode失敗: %v", err)
 		return nil, err
 	}
 
 	attestationObject, err := base64URLDecode(rawReq.Credential.Response.AttestationObject)
 	if err != nil {
-		fmt.Println("[ERROR] AttestationObject decode失敗:", err)
+		log.Printf("[ERROR] AttestationObject decode失敗: %v", err)
 		return nil, err
 	}
 
@@ -1536,7 +1488,7 @@ func buildStandardRegisterRequest(rawReq *registerFinishRawRequest) ([]byte, err
 
 	standardReqBytes, err := json.Marshal(standardReq)
 	if err != nil {
-		fmt.Println("[ERROR] 標準形式への変換失敗:", err)
+		log.Printf("[ERROR] 標準形式への変換失敗: %v", err)
 		return nil, err
 	}
 
@@ -1601,12 +1553,10 @@ func HandleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	rawReq, bodyBytes, err := decodeLoginFinishRequest(w, r)
+	rawReq, err := decodeLoginFinishRequest(w, r)
 	if err != nil {
 		return
 	}
-
-	fmt.Println("[DEBUG] login body:", string(bodyBytes))
 
 	standardReqBytes, err := buildStandardLoginRequest(rawReq)
 	if err != nil {
@@ -1616,7 +1566,7 @@ func HandleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Request) {
 
 	newRequest, err := buildJSONRequest(r, standardReqBytes)
 	if err != nil {
-		fmt.Println("[ERROR] Login リクエスト再構築失敗:", err)
+		log.Printf("[ERROR] Login リクエスト再構築失敗: %v", err)
 		http.Error(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
@@ -1638,7 +1588,7 @@ func HandleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		log.Println("Login failed:", err)
-		http.Error(w, fmt.Sprintf(`{"success":false,"error":"%s"}`, err.Error()), http.StatusUnauthorized)
+		http.Error(w, `{"success":false,"error":"authentication failed"}`, http.StatusUnauthorized)
 		return
 	}
 
@@ -1674,50 +1624,50 @@ type loginFinishRawRequest struct {
 	} `json:"credential"`
 }
 
-func decodeLoginFinishRequest(w http.ResponseWriter, r *http.Request) (*loginFinishRawRequest, []byte, error) {
+func decodeLoginFinishRequest(w http.ResponseWriter, r *http.Request) (*loginFinishRawRequest, error) {
 	bodyBytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		http.Error(w, "Failed to read body", http.StatusBadRequest)
-		return nil, nil, err
+		return nil, err
 	}
 
 	var rawReq loginFinishRawRequest
 	if parseErr := json.Unmarshal(bodyBytes, &rawReq); parseErr != nil {
-		fmt.Println("[ERROR] Login Unmarshal失敗:", parseErr)
+		log.Printf("[ERROR] LoginFinish Unmarshal失敗: %v", parseErr)
 		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return nil, bodyBytes, parseErr
+		return nil, parseErr
 	}
 
 	if rawReq.Username == "" {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return nil, bodyBytes, fmt.Errorf("missing username")
+		return nil, fmt.Errorf("missing username")
 	}
 
-	return &rawReq, bodyBytes, nil
+	return &rawReq, nil
 }
 
 func buildStandardLoginRequest(rawReq *loginFinishRawRequest) ([]byte, error) {
 	rawID, err := base64URLDecode(rawReq.Credential.RawID)
 	if err != nil {
-		fmt.Println("[ERROR] Login RawID decode失敗:", err)
+		log.Printf("[ERROR] Login RawID decode失敗: %v", err)
 		return nil, err
 	}
 
 	clientDataJSON, err := base64URLDecode(rawReq.Credential.Response.ClientDataJSON)
 	if err != nil {
-		fmt.Println("[ERROR] Login ClientDataJSON decode失敗:", err)
+		log.Printf("[ERROR] Login ClientDataJSON decode失敗: %v", err)
 		return nil, err
 	}
 
 	authenticatorData, err := base64URLDecode(rawReq.Credential.Response.AuthenticatorData)
 	if err != nil {
-		fmt.Println("[ERROR] Login AuthenticatorData decode失敗:", err)
+		log.Printf("[ERROR] Login AuthenticatorData decode失敗: %v", err)
 		return nil, err
 	}
 
 	signature, err := base64URLDecode(rawReq.Credential.Response.Signature)
 	if err != nil {
-		fmt.Println("[ERROR] Login Signature decode失敗:", err)
+		log.Printf("[ERROR] Login Signature decode失敗: %v", err)
 		return nil, err
 	}
 
@@ -1725,7 +1675,7 @@ func buildStandardLoginRequest(rawReq *loginFinishRawRequest) ([]byte, error) {
 	if rawReq.Credential.Response.UserHandle != nil {
 		userHandle, err = base64URLDecode(*rawReq.Credential.Response.UserHandle)
 		if err != nil {
-			fmt.Println("[ERROR] Login UserHandle decode失敗:", err)
+			log.Printf("[ERROR] Login UserHandle decode失敗: %v", err)
 			return nil, err
 		}
 	}
@@ -1747,7 +1697,7 @@ func buildStandardLoginRequest(rawReq *loginFinishRawRequest) ([]byte, error) {
 
 	standardReqBytes, err := json.Marshal(standardReq)
 	if err != nil {
-		fmt.Println("[ERROR] Login 標準形式への変換失敗:", err)
+		log.Printf("[ERROR] Login 標準形式への変換失敗: %v", err)
 		return nil, err
 	}
 

@@ -4,6 +4,15 @@
 // This code Version: 5.22.1_devtools-r1
 
 const STORAGE_KEY_DEBUG_LOG = 'tabdock_debug_log';
+
+// Swal ダークテーマの共通クラス設定 (devtools 内の全ダイアログで使用)
+const SWAL_DARK_CLASSES = {
+    popup: 'bg-gray-800 text-white',
+    title: 'text-white',
+    htmlContainer: 'text-white',
+    footer: 'text-white'
+};
+
 let debugLog = loadDebugLogFromStorage();
 let maxLogEntries = 200;
 let lastFullSync = null;
@@ -234,6 +243,8 @@ function saveDebugLogToStorage() {
     }
 }
 
+// デバッグログに1件追加する。console には出力しない
+// (console キャプチャ有効時に再帰・二重記録になるため)。
 function addDebugLog(level, message, data = null) {
     const timestamp = new Date().toISOString();
     const logEntry = { timestamp, level, message, data };
@@ -242,106 +253,43 @@ function addDebugLog(level, message, data = null) {
         debugLog = debugLog.slice(0, maxLogEntries);
     }
     saveDebugLogToStorage();
-
-    // Auto-scroll if modal is open
-    const entriesContainer = document.getElementById('debugLogEntries');
-    if (entriesContainer) {
-        // We can't easily append just one element because of the current rendering logic (innerHTML replacement),
-        // so for now we rely on the user refreshing or the next render cycle. 
-        // Real-time update would require changing renderDebugLogEntries to append.
-        // For this iteration, simply saving is enough, UI refresh happens on interaction or we can trigger it.
-        // Let's trigger a refresh if the modal is open and we have the refresh function available?
-        // Actually, pure data update is fine for background logs. 
-    }
 }
 
-// --- Console Capture ---
+// 既存コードとの互換用エイリアス
+const addDebugLogSafe = addDebugLog;
+
+// --- Console / Network Capture ---
+// console と fetch の乗っ取りは呼び出しごとに localStorage への同期書き込みが
+// 発生するため、既定では無効。デバッグログモーダルのトグルで明示的に有効化する。
+const STORAGE_KEY_DEBUG_CAPTURE = 'tabdock_debug_capture';
+
 const originalConsole = {
     log: console.log,
     info: console.info,
     warn: console.warn,
     error: console.error
 };
+const originalFetch = window.fetch;
 
-function captureConsole() {
-    function proxyConsole(method, level) {
-        console[method] = (...args) => {
-            originalConsole[method].apply(console, args); // Keep original behavior
-            // Avoid infinite loop if addDebugLog uses console
-            try {
-                const message = args.map(arg => {
-                    if (typeof arg === 'object') {
-                        try {
-                            return JSON.stringify(arg);
-                        } catch (e) {
-                            return String(arg);
-                        }
-                    }
-                    return String(arg);
-                }).join(' ');
-
-                // Don't call addDebugLog here directly if it calls console.log, 
-                // but our modified addDebugLog REMOVED the console.log call to avoid loop?
-                // Wait, the original addDebugLog had console.log. We must remove it or use originalConsole.log
-
-                // Let's modify addDebugLog to NOT use console.log, or use originalConsole.log
-                // *Self-correction*: I need to modify addDebugLog in the previous chunk or this one to use originalConsole.
-            } catch (e) {
-                originalConsole.error('Error in console proxy:', e);
-            }
-        };
-    }
-    // formatting issue in thought process, implementing below
+function isDebugCaptureEnabled() {
+    return localStorage.getItem(STORAGE_KEY_DEBUG_CAPTURE) === '1';
 }
-
-// We need to redefine addDebugLog to NOT use global console.log to avoid recursion if we hook console.log
-// So I will replace addDebugLog completely.
-
-function addDebugLogSafe(level, message, data = null) {
-    const timestamp = new Date().toISOString();
-    const logEntry = { timestamp, level, message, data };
-    debugLog.unshift(logEntry);
-    if (debugLog.length > maxLogEntries) {
-        debugLog = debugLog.slice(0, maxLogEntries);
-    }
-    saveDebugLogToStorage();
-
-    // Use original console to avoid recursion
-    if (originalConsole[level] || originalConsole.log) {
-        const logFn = originalConsole[level] || originalConsole.log;
-        // Don't log to console again if it came FROM console capture (circular check needed?)
-        // Actually, if we capture console, we should distinguish sources.
-        // For simplicity: addDebugLog is for INTERNAL app logs. 
-        // If we capture console, console.log calls addDebugLog.
-        // So addDebugLog should NOT call console.log, OR we strictly separate them.
-        // Better approach: addDebugLog writes to array/storage. 
-        // Console proxy writes to console (naturally) AND calls addDebugLog.
-        // So addDebugLog should NOT write to console to avoid duplication/recursion.
-    }
-}
-
-// Redefine addDebugLog to match the safe version
-addDebugLog = addDebugLogSafe;
 
 function initConsoleCapture() {
     ['log', 'info', 'warn', 'error'].forEach(method => {
         console[method] = (...args) => {
             originalConsole[method].apply(console, args);
-            // safe conversion of args
             const msg = args.map(a =>
                 typeof a === 'object' ? (a instanceof Error ? a.stack : (JSON.stringify(a) || String(a))) : String(a)
             ).join(' ');
 
-            // Map console levels to debugLog levels
             const levelMap = { log: 'info', info: 'info', warn: 'warn', error: 'error' };
-            addDebugLogSafe(levelMap[method], `[Console] ${msg.substring(0, 200)}${msg.length > 200 ? '...' : ''}`, args.length > 1 ? args : null);
+            addDebugLog(levelMap[method], `[Console] ${msg.substring(0, 200)}${msg.length > 200 ? '...' : ''}`, args.length > 1 ? args : null);
         };
     });
-    addDebugLogSafe('info', 'Console capture initialized');
+    addDebugLog('info', 'Console capture initialized');
 }
 
-// --- Network Capture ---
-const originalFetch = window.fetch;
 function initNetworkCapture() {
     window.fetch = async (...args) => {
         const [resource, config] = args;
@@ -355,30 +303,49 @@ function initNetworkCapture() {
             const status = response.status;
             const level = status >= 400 ? 'error' : 'info';
 
-            addDebugLogSafe(level, `[Fetch] ${method} ${url} (${status}) - ${time}ms`);
+            addDebugLog(level, `[Fetch] ${method} ${url} (${status}) - ${time}ms`);
             return response;
         } catch (error) {
             const time = Math.round(performance.now() - start);
-            addDebugLogSafe('error', `[Fetch] ${method} ${url} FAILED - ${time}ms`, error.message);
+            addDebugLog('error', `[Fetch] ${method} ${url} FAILED - ${time}ms`, error.message);
             throw error;
         }
     };
-    addDebugLogSafe('info', 'Network capture initialized');
+    addDebugLog('info', 'Network capture initialized');
+}
+
+function setDebugCapture(enabled) {
+    if (enabled) {
+        localStorage.setItem(STORAGE_KEY_DEBUG_CAPTURE, '1');
+        initConsoleCapture();
+        initNetworkCapture();
+    } else {
+        localStorage.removeItem(STORAGE_KEY_DEBUG_CAPTURE);
+        // originalFetch/originalConsole は account.js 等によるラップ後の状態を
+        // 保存しているため、復元してもそれらの機能は失われない
+        ['log', 'info', 'warn', 'error'].forEach(method => {
+            console[method] = originalConsole[method];
+        });
+        window.fetch = originalFetch;
+        addDebugLog('info', 'Debug capture disabled');
+    }
 }
 
 // --- Global Error Capture ---
+// 未捕捉エラーの記録は低頻度かつ有用なので常時有効。
 function initErrorCapture() {
     window.addEventListener('error', (event) => {
-        addDebugLogSafe('error', `[Uncaught] ${event.message}`, event.error ? event.error.stack : null);
+        addDebugLog('error', `[Uncaught] ${event.message}`, event.error ? event.error.stack : null);
     });
     window.addEventListener('unhandledrejection', (event) => {
-        addDebugLogSafe('error', `[Unhandled Promise] ${event.reason}`, event.reason);
+        addDebugLog('error', `[Unhandled Promise] ${event.reason}`, event.reason);
     });
 }
 
-// Initialize captures
-initConsoleCapture();
-initNetworkCapture();
+if (isDebugCaptureEnabled()) {
+    initConsoleCapture();
+    initNetworkCapture();
+}
 initErrorCapture();
 
 function checkJavaScriptLoadStatus() {
@@ -1087,11 +1054,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
             `,
             timer: 6000,
             showConfirmButton: true,
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
     } catch (error) {
@@ -1107,7 +1070,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
                     <div class="text-left">
                         <p>同期処理中に予期しないエラーが発生しました。</p>
                         <div class="mt-2 text-sm text-red-400">
-                            エラー: ${error.message || error}
+                            エラー: ${escapeHtml(error.message || error)}
                         </div>
                         <div class="mt-2 text-xs text-gray-400">
                             詳細はブラウザのコンソールを確認してください
@@ -1115,12 +1078,7 @@ forceSyncButton?.addEventListener("click", async (event) => {
                     </div>
                 `,
                 footer: 'F12を押してコンソールを開き、エラーの詳細を確認してください。',
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white',
-                    footer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         } catch (swalErr) {
             console.error('エラーダイアログの表示でもエラー:', swalErr);
@@ -1167,11 +1125,7 @@ document.getElementById("regenerateCalendarBtn")?.addEventListener("click", asyn
             title: 'エラー',
             text: error.message || 'カレンダー再生成に失敗しました',
             icon: 'error',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 });
@@ -1239,11 +1193,7 @@ document.getElementById("checkJsStatusBtn").addEventListener("click", async () =
         icon: loadedCount === totalCount ? 'success' : 'warning',
         confirmButtonText: 'OK',
         width: '500px',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 });
 
@@ -1320,12 +1270,7 @@ document.getElementById("quickDiagBtn").addEventListener("click", async () => {
         confirmButtonText: 'OK',
         width: '600px',
         footer: 'ブラウザコンソール(F12)で詳細を確認できます',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white',
-            footer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 });
 
@@ -1349,11 +1294,7 @@ document.getElementById("clearLocalStorageBtn").addEventListener("click", async 
         confirmButtonText: '初期化する',
         cancelButtonText: 'キャンセル',
         confirmButtonColor: '#dc2626',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 
     if (result.isConfirmed) {
@@ -1366,11 +1307,7 @@ document.getElementById("clearLocalStorageBtn").addEventListener("click", async 
             text: 'ローカルストレージを初期化しました。',
             timer: 1500,
             showConfirmButton: false,
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 });
@@ -1410,6 +1347,10 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
                         <option value="100">100</option>
                     </select>
                 </label>
+                <label class="flex items-center gap-1" title="有効にすると console と fetch の全呼び出しをデバッグログへ記録します (パフォーマンスに影響)">
+                    <input type="checkbox" id="debugCaptureToggle" ${isDebugCaptureEnabled() ? 'checked' : ''}>
+                    <span>console/fetch記録</span>
+                </label>
                 <div class="ml-auto flex gap-2">
                     <button id="debugLogCopyBtn" class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white">コピー</button>
                     <button id="debugLogDownloadBtn" class="px-3 py-1 rounded bg-slate-600 hover:bg-slate-500 text-white">JSON出力</button>
@@ -1447,6 +1388,14 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
     levelSelect.addEventListener('change', refresh);
     limitSelect.addEventListener('change', refresh);
 
+    content.querySelector('#debugCaptureToggle')?.addEventListener('change', (event) => {
+        setDebugCapture(event.target.checked);
+        Toast?.fire({
+            icon: 'info',
+            title: event.target.checked ? 'console/fetchの記録を開始しました' : 'console/fetchの記録を停止しました'
+        });
+    });
+
     clearBtn.addEventListener('click', async () => {
         const result = await Swal.fire({
             title: 'ログを消去しますか？',
@@ -1456,11 +1405,7 @@ document.getElementById("showDebugLogBtn").addEventListener("click", () => {
             confirmButtonColor: '#dc2626',
             confirmButtonText: '消去する',
             cancelButtonText: 'キャンセル',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
         if (result.isConfirmed) {
@@ -1537,11 +1482,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
                 text: '現在テストを実行中です。完了までお待ちください。',
                 timer: 1500,
                 showConfirmButton: false,
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         }
         return;
@@ -1561,11 +1502,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
         text: 'ブラウザとシステムの性能を測定しています',
         allowOutsideClick: false,
         showConfirmButton: false,
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        },
+        customClass: SWAL_DARK_CLASSES,
         didOpen: () => {
             console.log('パフォーマンステストのローディングダイアログが表示されました');
             Swal.showLoading();
@@ -1644,12 +1581,7 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
             confirmButtonText: 'OK',
             width: '600px',
             footer: '数値が小さいほど高速です。ブラウザの性能や負荷状況により結果は変動します。',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white',
-                footer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
     } catch (error) {
@@ -1663,17 +1595,12 @@ document.getElementById("runPerfTestBtn").addEventListener("click", async () => 
                     <div class="text-left">
                         <p>パフォーマンステスト中にエラーが発生しました。</p>
                         <div class="mt-2 text-sm text-red-400">
-                            エラー: ${error.message || error}
+                            エラー: ${escapeHtml(error.message || error)}
                         </div>
                     </div>
                 `,
                 footer: 'F12を押してコンソールを確認してください。',
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white',
-                    footer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
         } catch (swalErr) {
             console.error('エラーダイアログの表示でもエラー:', swalErr);
@@ -1700,11 +1627,7 @@ document.getElementById("reloadPageBtn").addEventListener("click", async () => {
         showCancelButton: true,
         confirmButtonText: '再読み込み',
         cancelButtonText: 'キャンセル',
-        customClass: {
-            popup: 'bg-gray-800 text-white',
-            title: 'text-white',
-            htmlContainer: 'text-white'
-        }
+        customClass: SWAL_DARK_CLASSES
     });
 
     if (result.isConfirmed) {
@@ -1953,11 +1876,7 @@ async function deleteAllShiftsForUser() {
             confirmButtonText: '削除する',
             cancelButtonText: 'キャンセル',
             confirmButtonColor: '#dc2626',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
 
         if (result.isConfirmed) {
@@ -1983,11 +1902,7 @@ async function deleteAllShiftsForUser() {
                 text: 'すべてのシフトを削除しました',
                 timer: 2000,
                 showConfirmButton: false,
-                customClass: {
-                    popup: 'bg-gray-800 text-white',
-                    title: 'text-white',
-                    htmlContainer: 'text-white'
-                }
+                customClass: SWAL_DARK_CLASSES
             });
 
             // カレンダーを再読み込み
@@ -2002,11 +1917,7 @@ async function deleteAllShiftsForUser() {
             title: 'エラー',
             text: error.message,
             confirmButtonText: '閉じる',
-            customClass: {
-                popup: 'bg-gray-800 text-white',
-                title: 'text-white',
-                htmlContainer: 'text-white'
-            }
+            customClass: SWAL_DARK_CLASSES
         });
     }
 }

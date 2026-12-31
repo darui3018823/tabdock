@@ -307,20 +307,7 @@ class SubscriptionManager {
         }
 
         try {
-            let username = null;
-            if (typeof window.getLoggedInUser === 'function') {
-                const user = window.getLoggedInUser();
-                if (user?.username) {
-                    username = user.username;
-                }
-            }
-            if (!username && localStorage.getItem('tabdock_user')) {
-                const user = JSON.parse(localStorage.getItem('tabdock_user'));
-                if (user?.username) {
-                    username = user.username;
-                }
-            }
-
+            const username = window.getLoggedInUsername();
             if (!username) {
                 throw new Error('ログインユーザー情報が取得できません。ログインしてください。');
             }
@@ -384,16 +371,7 @@ class SubscriptionManager {
                 this.notifiedKeys.clear();
             }
 
-            let username = null;
-            if (typeof window.getLoggedInUser === 'function') {
-                const user = window.getLoggedInUser();
-                if (user?.username) username = user.username;
-            }
-            if (!username && localStorage.getItem('tabdock_user')) {
-                const user = JSON.parse(localStorage.getItem('tabdock_user'));
-                if (user?.username) username = user.username;
-            }
-
+            const username = window.getLoggedInUsername();
             if (!username) {
                 console.info('通知スケジュール: ログインユーザーが見つからないためスキップします');
                 return 'skip';
@@ -429,8 +407,8 @@ class SubscriptionManager {
                             const amount = typeof sub.amount === 'number' ? sub.amount.toLocaleString() : (sub.amount ?? '');
                             Swal.fire({
                                 title: 'サブスクリプション支払い予定',
-                                html: `<p>${sub.serviceName || '名称未設定'}の支払いが${label}に予定されています。</p>` +
-                                    `<p>金額: ${amount} ${currency}</p>`,
+                                html: `<p>${window.escapeHtml(sub.serviceName || '名称未設定')}の支払いが${label}に予定されています。</p>` +
+                                    `<p>金額: ${window.escapeHtml(amount)} ${window.escapeHtml(currency)}</p>`,
                                 icon,
                                 confirmButtonText: '了解'
                             });

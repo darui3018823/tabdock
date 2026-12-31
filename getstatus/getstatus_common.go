@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // PCStatus is the aggregated device status snapshot.
@@ -37,6 +38,62 @@ const (
 	FieldDriveC     = "DriveC"
 	FieldMainWindow = "MainWindow"
 )
+
+// runParallel executes all tasks concurrently and returns each result keyed by field name.
+func runParallel(tasks map[string]func() string) map[string]string {
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		results = make(map[string]string, len(tasks))
+	)
+
+	for field, fn := range tasks {
+		wg.Add(1)
+		go func(field string, fn func() string) {
+			defer wg.Done()
+			value := fn()
+			mu.Lock()
+			results[field] = value
+			mu.Unlock()
+		}(field, fn)
+	}
+
+	wg.Wait()
+	return results
+}
+
+// runCommandsParallel runs shell command strings concurrently via runPS.
+func runCommandsParallel(commands map[string]string) map[string]string {
+	tasks := make(map[string]func() string, len(commands))
+	for field, cmd := range commands {
+		cmd := cmd
+		tasks[field] = func() string { return runPS(cmd) }
+	}
+	return runParallel(tasks)
+}
+
+// applyFields assigns collected results to the matching PCStatus fields.
+func applyFields(status *PCStatus, results map[string]string) {
+	targets := map[string]*string{
+		FieldPC:         &status.PC,
+		FieldBattery:    &status.Battery,
+		FieldWAN:        &status.WAN,
+		FieldUptime:     &status.Uptime,
+		FieldCPU:        &status.CPU,
+		FieldMem:        &status.Mem,
+		FieldGPU0:       &status.GPU0,
+		FieldGPU1:       &status.GPU1,
+		FieldVRAM:       &status.VRAM,
+		FieldDriveC:     &status.DriveC,
+		FieldMainWindow: &status.MainWindow,
+	}
+
+	for field, value := range results {
+		if target, ok := targets[field]; ok {
+			*target = value
+		}
+	}
+}
 
 func runPS(cmd string) string {
 	switch runtime.GOOS {

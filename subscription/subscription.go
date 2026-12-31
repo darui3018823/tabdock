@@ -59,23 +59,50 @@ func NewSubscriptionDB(db *sql.DB) *SubscriptionDB {
 	return &SubscriptionDB{db: db}
 }
 
-func calculateNextPaymentDate(current time.Time, billingCycle string) (time.Time, bool) {
+// addMonths moves t by whole months, clamping to the last day of shorter months.
+func addMonths(t time.Time, months int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, 0, 0, 0, 0, t.Location())
+	lastDay := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(t.Day(), lastDay)-1)
+}
+
+// paymentDateAfter returns the payment date the given number of cycles after start.
+// Counting from start keeps a month-end day from drifting across short months.
+func paymentDateAfter(start time.Time, billingCycle string, cycles int) (time.Time, bool) {
 	switch strings.ToLower(billingCycle) {
 	case "monthly":
-		return current.AddDate(0, 1, 0), true
+		return addMonths(start, cycles), true
 	case "yearly":
-		return current.AddDate(1, 0, 0), true
+		return addMonths(start, 12*cycles), true
 	case "weekly":
-		return current.AddDate(0, 0, 7), true
+		return start.AddDate(0, 0, 7*cycles), true
 	case "daily":
-		return current.AddDate(0, 0, 1), true
+		return start.AddDate(0, 0, cycles), true
 	default:
 		return time.Time{}, false
 	}
 }
 
-// RenewOverduePayments advances overdue subscriptions for a user.
+// billingLocation is the timezone whose calendar day decides whether a payment is overdue.
+var billingLocation = time.FixedZone("JST", 9*60*60)
+
+// dateOnly drops the time and offset, keeping the calendar date t was written with.
+func dateOnly(t time.Time) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+// startOfBillingDay returns today's date in billingLocation as midnight UTC,
+// which is how date-only payment dates are stored.
+func startOfBillingDay(now time.Time) time.Time {
+	return dateOnly(now.In(billingLocation))
+}
+
+// RenewOverduePayments advances subscriptions whose payment date is before today.
+// Payments due today are left alone so they stay visible until the day is over.
 func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]RenewalResult, error) {
+	today := startOfBillingDay(now)
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -92,7 +119,7 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
                 WHERE user_id = ?
                   AND status = 'active'
                   AND next_payment_date < ?
-        `, userID, now)
+        `, userID, today)
 	if err != nil {
 		return nil, err
 	}
@@ -116,11 +143,12 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
 			return nil, err
 		}
 
-		nextDate := sub.NextPaymentDate
+		startDate := dateOnly(sub.NextPaymentDate)
+		nextDate := startDate
 		var ok bool
-		// Loop until the next payment date is in the future
-		for nextDate.Before(now) {
-			nextDate, ok = calculateNextPaymentDate(nextDate, sub.BillingCycle)
+		// Loop until the next payment date is today or later
+		for cycles := 1; nextDate.Before(today); cycles++ {
+			nextDate, ok = paymentDateAfter(startDate, sub.BillingCycle, cycles)
 			if !ok {
 				// Stop if we have an invalid billing cycle to prevent infinite loops
 				break

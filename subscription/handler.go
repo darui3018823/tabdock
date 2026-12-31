@@ -7,6 +7,7 @@ package subscription
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -35,6 +36,43 @@ func NewHandler(db *sql.DB, getUserID func(*http.Request) (string, error)) *Hand
 	}
 }
 
+// decodeSubscriptionBody parses a request body into a Subscription,
+// accepting nextPaymentDate as either YYYY-MM-DD or ISO8601.
+func decodeSubscriptionBody(r *http.Request) (*Subscription, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read request body")
+	}
+
+	var raw map[string]interface{}
+	if parseErr := json.Unmarshal(body, &raw); parseErr != nil {
+		return nil, fmt.Errorf("invalid JSON")
+	}
+
+	if v, ok := raw["nextPaymentDate"].(string); ok {
+		t, parseErr := time.Parse("2006-01-02", v)
+		if parseErr != nil {
+			t, parseErr = time.Parse(time.RFC3339, v)
+			if parseErr != nil {
+				return nil, fmt.Errorf("invalid nextPaymentDate format")
+			}
+		}
+		raw["nextPaymentDate"] = dateOnly(t)
+	}
+
+	jsonData, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to process data")
+	}
+
+	var sub Subscription
+	if err := json.Unmarshal(jsonData, &sub); err != nil {
+		return nil, err
+	}
+
+	return &sub, nil
+}
+
 // Create registers a new subscription.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -49,46 +87,8 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// リクエストボディを一度だけ読み取り
-	body, err := io.ReadAll(r.Body)
+	sub, err := decodeSubscriptionBody(r)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
-		return
-	}
-
-	// 生データをパース
-	var raw map[string]interface{}
-	if parseErr := json.Unmarshal(body, &raw); parseErr != nil {
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
-		return
-	}
-
-	// NextPaymentDateを事前パース
-	if v, ok := raw["nextPaymentDate"].(string); ok {
-		var t time.Time
-		// YYYY-MM-DD
-		t, parseErr := time.Parse("2006-01-02", v)
-		if parseErr != nil {
-			// ISO8601
-			t, parseErr = time.Parse("2006-01-02T15:04:05Z07:00", v)
-			if parseErr != nil {
-				http.Error(w, "Invalid nextPaymentDate format", http.StatusBadRequest)
-				return
-			}
-		}
-		// パース成功した日付を書き戻す
-		raw["nextPaymentDate"] = t
-	}
-
-	// 全体をSubscription構造体に変換
-	jsonData, err := json.Marshal(raw)
-	if err != nil {
-		http.Error(w, "Failed to process data", http.StatusInternalServerError)
-		return
-	}
-
-	var sub Subscription
-	if err := json.Unmarshal(jsonData, &sub); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -96,7 +96,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	sub.UserID = userID
 	sub.Status = subscriptionStatusActive
 
-	if err := h.subDB.Create(&sub); err != nil {
+	if err := h.subDB.Create(sub); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -202,45 +202,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// リクエストボディを読み取り
-	body, err := io.ReadAll(r.Body)
+	sub, err := decodeSubscriptionBody(r)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
-		return
-	}
-
-	// 生データをパース
-	var raw map[string]interface{}
-	if parseErr := json.Unmarshal(body, &raw); parseErr != nil {
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
-		return
-	}
-
-	// NextPaymentDateを事前パース
-	if v, ok := raw["nextPaymentDate"].(string); ok {
-		var t time.Time
-		// YYYY-MM-DD
-		t, parseErr := time.Parse("2006-01-02", v)
-		if parseErr != nil {
-			// ISO8601
-			t, parseErr = time.Parse("2006-01-02T15:04:05Z07:00", v)
-			if parseErr != nil {
-				http.Error(w, "Invalid nextPaymentDate format", http.StatusBadRequest)
-				return
-			}
-		}
-		raw["nextPaymentDate"] = t
-	}
-
-	// 全体をSubscription構造体に変換
-	jsonData, err := json.Marshal(raw)
-	if err != nil {
-		http.Error(w, "Failed to process data", http.StatusInternalServerError)
-		return
-	}
-
-	var sub Subscription
-	if err := json.Unmarshal(jsonData, &sub); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -250,7 +213,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	sub.UserID = userIDStr
 
 	// データベースを更新
-	if err := h.subDB.Update(&sub); err != nil {
+	if err := h.subDB.Update(sub); err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, "Subscription not found", http.StatusNotFound)
 			return

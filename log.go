@@ -113,10 +113,10 @@ const (
 )
 
 // RateLimit tracks request counts for rate limiting.
+// Access is guarded by rateLimitMutex.
 type RateLimit struct {
 	Count     int
 	LastReset time.Time
-	Mutex     sync.Mutex
 }
 
 // DetectionPatterns defines regex patterns and UA lists for security checks.
@@ -409,6 +409,7 @@ func init() {
 	}
 
 	loadFirstAccessIPs()
+	loadScores()
 
 	if err := loadGeoIPDatabase("./geoip/GeoLite2-Country.mmdb"); err != nil {
 		fmt.Println("警告: GeoIPデータベースが読み込めませんでした。国別ブロック機能は無効になります。:", err)
@@ -431,11 +432,9 @@ func cleanupMaps() {
 
 	rateLimitMutex.Lock()
 	for ip, rateLimit := range rateLimitMap {
-		rateLimit.Mutex.Lock()
 		if now.Sub(rateLimit.LastReset) > 5*time.Minute {
 			delete(rateLimitMap, ip)
 		}
-		rateLimit.Mutex.Unlock()
 	}
 	rateLimitMutex.Unlock()
 
@@ -669,9 +668,6 @@ func checkRateLimit(ip string, path string) bool {
 	defer rateLimitMutex.Unlock()
 
 	if rateLimit, exists := rateLimitMap[ip]; exists {
-		rateLimit.Mutex.Lock()
-		defer rateLimit.Mutex.Unlock()
-
 		if time.Since(rateLimit.LastReset) > time.Minute {
 			rateLimit.Count = 0
 			rateLimit.LastReset = time.Now()
@@ -1242,7 +1238,6 @@ func secureHandler(next http.HandlerFunc) http.HandlerFunc {
 
 		ip := getIPAddress(r)
 		ua := r.UserAgent()
-		loadScores()
 
 		if handleBypassRoutes(w, r, next, ip) {
 			return

@@ -48,15 +48,6 @@ func getVersionURL() string {
 var fallbackHolidays map[string]string
 
 var (
-// calendarDir   = getEnv("CALENDAR_DIR", "./home/assets/calendar") // Unused
-// forbiddenExts = map[string]bool{ // Unused
-//
-//		".htaccess": true, ".php": true, ".asp": true, ".aspx": true,
-//		".bat": true, ".cmd": true, ".exe": true, ".sh": true, ".dll": true,
-//	}
-)
-
-var (
 	weatherCache          = map[string]*cachedWeather{}
 	weatherCacheMu        sync.Mutex
 	weatherNullTokensOnce sync.Once
@@ -68,25 +59,24 @@ type cachedWeather struct {
 	updatedAt   time.Time
 }
 
+// weatherCacheTTL を超えたエントリは参照されなくなった地域とみなして破棄する
+const weatherCacheTTL = 24 * time.Hour
+
+// pruneWeatherCacheLocked は weatherCacheMu を保持した状態で呼ぶこと。
+func pruneWeatherCacheLocked(now time.Time) {
+	for key, entry := range weatherCache {
+		if now.Sub(entry.updatedAt) > weatherCacheTTL {
+			delete(weatherCache, key)
+		}
+	}
+}
+
 type weatherRequest struct {
 	Data struct {
 		PrefName string `json:"prefname"`
 		CityName string `json:"cityname"`
 	} `json:"data"`
 }
-
-// type weatherBody struct { // Unused
-// 	MainData interface{} `json:"main_data"`
-// }
-
-// type weatherAPIResponse struct { // Unused
-// 	Body weatherBody `json:"body"`
-// }
-
-// type responseWriterWithStatus struct { // Unused
-// 	http.ResponseWriter
-// 	status int
-// }
 
 // Forecast describes one weather forecast entry.
 type Forecast struct {
@@ -124,32 +114,28 @@ type ShiftEntry struct {
 	CreatedAt   string `json:"createdAt"`
 }
 
-// func
-// func (rw *responseWriterWithStatus) WriteHeader(code int) { // Unused
-// 	rw.status = code
-// 	rw.ResponseWriter.WriteHeader(code)
-// }
+var updateNotes = []string{
+	"You can now view subscription schedules.",
+	"We will continue to apply optimizations and improvements in v5.",
+	"For performance improvements, we reduced the dependency on PowerShell Core and now use Windows PowerShell.",
+	"Since Core is still required outside Windows, we would appreciate your code contributions.",
+	"PWA is now supported (v5.8 and later). It may not be available on iOS.",
+	"Schedule and wallpaper management have been migrated to SQLite databases for better performance.",
+	"Subscription toggle functionality added to enable/disable subscriptions easily.",
+	"Balanced-secure mode implemented with graduated scoring and auto-reset capabilities.",
+	"Interactive calendar with schedule and holiday display has been added.",
+	"Windows automated build script (amd64_win_autorun.ps1) with update handling and code signing.",
+	"PC status logic now properly handles offline states.",
+	"Subscription notification date formatting and timezone issues have been resolved.",
+	"Cross-platform PowerShell automation scripts added for build/setup/signing.",
+	"Security config example and API documentation published (EN/JA).",
+	"Interactive CLI added to migrate legacy schedule.json data.",
+	"Wallpaper data cleanup auto-converts orphaned entries to public.",
+	"DevTools now persist debug logs and capture console/fetch output.",
+	"WebAuthn sessions hardened; codebase refactors improved maintainability.",
+}
 
 func serve(mux http.Handler) {
-	update1 := "You can now view subscription schedules."
-	update2 := "We will continue to apply optimizations and improvements in v5."
-	update3 := "For performance improvements, we reduced the dependency on PowerShell Core and now use Windows PowerShell."
-	update4 := "Since Core is still required outside Windows, we would appreciate your code contributions."
-	update5 := "PWA is now supported (v5.8 and later). It may not be available on iOS."
-	update6 := "Schedule and wallpaper management have been migrated to SQLite databases for better performance."
-	update7 := "Subscription toggle functionality added to enable/disable subscriptions easily."
-	update8 := "Balanced-secure mode implemented with graduated scoring and auto-reset capabilities."
-	update9 := "Interactive calendar with schedule and holiday display has been added."
-	update10 := "Windows automated build script (amd64_win_autorun.ps1) with update handling and code signing."
-	update11 := "PC status logic now properly handles offline states."
-	update12 := "Subscription notification date formatting and timezone issues have been resolved."
-	update13 := "Cross-platform PowerShell automation scripts added for build/setup/signing."
-	update14 := "Security config example and API documentation published (EN/JA)."
-	update15 := "Interactive CLI added to migrate legacy schedule.json data."
-	update16 := "Wallpaper data cleanup auto-converts orphaned entries to public."
-	update17 := "DevTools now persist debug logs and capture console/fetch output."
-	update18 := "WebAuthn sessions hardened; codebase refactors improved maintainability."
-
 	port := strings.TrimSpace(os.Getenv("DOCKER_PORT"))
 	if port == "" {
 		port = strings.TrimSpace(os.Getenv("PORT"))
@@ -169,24 +155,9 @@ func serve(mux http.Handler) {
 
 	log.Println("Tabdock Version:", version)
 	log.Println("==== Updates ====")
-	log.Println(update1)
-	log.Println(update2)
-	log.Println(update3)
-	log.Println(update4)
-	log.Println(update5)
-	log.Println(update6)
-	log.Println(update7)
-	log.Println(update8)
-	log.Println(update9)
-	log.Println(update10)
-	log.Println(update11)
-	log.Println(update12)
-	log.Println(update13)
-	log.Println(update14)
-	log.Println(update15)
-	log.Println(update16)
-	log.Println(update17)
-	log.Println(update18)
+	for _, note := range updateNotes {
+		log.Println(note)
+	}
 	log.Println("=================")
 	go checkForUpdates()
 
@@ -573,19 +544,9 @@ func fixUnlinkedWallpapers(wallpaperDB *sql.DB) error {
 	return updateOrphanWallpapers(wallpaperDB, orphanUserIDs)
 }
 
+// loadValidWallpaperUsers はacc.dbのグローバル接続を使うため initDB() 後に呼ぶこと。
 func loadValidWallpaperUsers() (map[string]bool, error) {
-	accDBPath := getEnv("DB_ACC_PATH", "./database/acc.db")
-	accDB, err := sql.Open("sqlite", accDBPath)
-	if err != nil {
-		return nil, fmt.Errorf("acc.db open failed: %v", err)
-	}
-	defer func() {
-		if closeErr := accDB.Close(); closeErr != nil {
-			log.Printf("Failed to close accDB: %v", closeErr)
-		}
-	}()
-
-	rows, err := accDB.Query("SELECT id FROM users")
+	rows, err := db.Query("SELECT id FROM users")
 	if err != nil {
 		return nil, fmt.Errorf("users query failed: %v", err)
 	}
@@ -676,19 +637,19 @@ func withSlashAndErrorHandler(next http.Handler) http.Handler {
 	})
 }
 
+// shiftDB is the shared handle for shift.db, opened once at startup.
+// Note: the users table lives in acc.db (global db), not here.
+var shiftDB *sql.DB
+
 func initShiftDB() error {
 	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
+	var err error
+	shiftDB, err = sql.Open("sqlite", dbPath)
 	if err != nil {
 		return fmt.Errorf("シフトデータベース接続エラー: %v", err)
 	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
 
-	_, err = db.Exec(`
+	_, err = shiftDB.Exec(`
 		CREATE TABLE IF NOT EXISTS shifts (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id TEXT NOT NULL,
@@ -708,25 +669,21 @@ func initShiftDB() error {
 	return nil
 }
 
-func registerShift(username string, shift ShiftEntry) error {
-	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		return fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
+// getUserIDByUsername resolves a username to its user ID via acc.db.
+func getUserIDByUsername(username string) (string, error) {
 	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
+	err := db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
 	if err != nil {
-		return fmt.Errorf("ユーザー認証エラー: %v", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("ユーザーが見つかりません: %s", username)
+		}
+		return "", fmt.Errorf("ユーザー確認エラー: %v", err)
 	}
+	return userID, nil
+}
 
-	_, err = db.Exec(`
+func registerShift(userID string, shift ShiftEntry) error {
+	_, err := shiftDB.Exec(`
 		INSERT INTO shifts (user_id, date, start_time, end_time, location, description)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, userID, shift.Date, shift.StartTime, shift.EndTime, shift.Location, shift.Description)
@@ -739,24 +696,12 @@ func registerShift(username string, shift ShiftEntry) error {
 }
 
 func getShifts(username string) ([]ShiftEntry, error) {
-	dbPath := getEnv("DB_SHIFT_PATH", "./database/shift.db")
-	db, err := sql.Open("sqlite", dbPath)
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		return nil, fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		return nil, fmt.Errorf("ユーザー認証エラー: %v", err)
+		return nil, err
 	}
 
-	rows, err := db.Query(`
+	rows, err := shiftDB.Query(`
 		SELECT id, date, start_time, end_time, location, description, created_at
 		FROM shifts
 		WHERE user_id = ?
@@ -802,8 +747,9 @@ func handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 
-	statusCh := make(chan *getstatus.PCStatus)
-	errCh := make(chan error)
+	// バッファ1: タイムアウト後も送信側goroutineがブロックしないようにする
+	statusCh := make(chan *getstatus.PCStatus, 1)
+	errCh := make(chan error, 1)
 
 	go func() {
 		status, err := getPCStatus()
@@ -933,6 +879,8 @@ func writeWeatherResponse(w http.ResponseWriter, status int, body []byte) {
 func mergeWeatherResponse(regionKey string, upstream map[string]interface{}) (map[string]interface{}, error) {
 	weatherCacheMu.Lock()
 	defer weatherCacheMu.Unlock()
+
+	pruneWeatherCacheLocked(time.Now())
 
 	mutable := deepCopyMap(upstream)
 
@@ -1406,7 +1354,6 @@ func holidaysHandler(w http.ResponseWriter, r *http.Request) {
 	// 外部取得失敗 → fallback
 	log.Println("外部APIからの取得に失敗。ローカルデータを返します。")
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(fallbackHolidays); err != nil {
 		log.Printf("JSON encode error: %v", err)
 	}
@@ -1427,7 +1374,7 @@ func handleShift(w http.ResponseWriter, r *http.Request, schedDB *schedule.Sched
 
 		log.Printf("[INFO] シフト削除リクエスト - ユーザー: %s, IPアドレス: %s", username, r.RemoteAddr)
 
-		if err := deleteAllShiftsForUser(username); err != nil {
+		if err := deleteAllShiftsForUser(username, schedDB); err != nil {
 			log.Printf("[ERROR] シフト削除エラー - ユーザー: %s, エラー: %v", username, err)
 			http.Error(w, "シフトの削除に失敗しました", http.StatusInternalServerError)
 			return
@@ -1460,25 +1407,9 @@ func handleShiftPost(w http.ResponseWriter, r *http.Request, schedDB *schedule.S
 		return
 	}
 
-	db, err := sql.Open("sqlite", "./database/shift.db")
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		http.Error(w, "データベースエラー", http.StatusInternalServerError)
-		return
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "ユーザーが見つかりません", http.StatusUnauthorized)
-		} else {
-			http.Error(w, "データベースエラー", http.StatusInternalServerError)
-		}
+		http.Error(w, "ユーザーが見つかりません", http.StatusUnauthorized)
 		return
 	}
 
@@ -1492,20 +1423,14 @@ func handleShiftPost(w http.ResponseWriter, r *http.Request, schedDB *schedule.S
 			Description: s.Description,
 		}
 
-		if err := registerShift(username, shift); err != nil {
+		if err := registerShift(userID, shift); err != nil {
 			log.Printf("シフト登録エラー: %v", err)
 			http.Error(w, "シフトの登録に失敗しました", http.StatusInternalServerError)
 			return
 		}
 	}
 
-	// スケジュールDBにもシフトを同期（schedule.ScheduleDBを使用）
-	// 既存のシフトスケジュールを削除
-	if err := schedDB.DeleteByTitlePrefix(userID, "[シフト]"); err != nil {
-		log.Printf("シフトスケジュール削除エラー: %v", err)
-	}
-
-	// 新しいシフトをスケジュールとして登録
+	// スケジュールDBにも同期する。POSTは追加分だけを送ってくるので、既存のシフト予定は残す
 	for _, s := range shifts {
 		sched := schedule.Schedule{
 			UserID:      userID,
@@ -1549,29 +1474,20 @@ func handleShiftGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func deleteAllShiftsForUser(username string) error {
-	db, err := sql.Open("sqlite", "./database/shift.db")
+func deleteAllShiftsForUser(username string, schedDB *schedule.ScheduleDB) error {
+	userID, err := getUserIDByUsername(username)
 	if err != nil {
-		return fmt.Errorf("データベース接続エラー: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
-
-	var userID string
-	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("ログインユーザーが見つかりません: %s", username)
-		}
-		return fmt.Errorf("ユーザー確認エラー: %v", err)
+		return err
 	}
 
-	_, err = db.Exec(`DELETE FROM shifts WHERE user_id = ?`, userID)
+	_, err = shiftDB.Exec(`DELETE FROM shifts WHERE user_id = ?`, userID)
 	if err != nil {
 		return fmt.Errorf("シフト削除エラー: %v", err)
+	}
+
+	// 登録時にスケジュールDBへ同期した分も削除する
+	if err := schedDB.DeleteByTitlePrefix(userID, "[シフト]"); err != nil {
+		return fmt.Errorf("シフトスケジュール削除エラー: %v", err)
 	}
 
 	return nil
@@ -1582,16 +1498,6 @@ func getUserIDFromSession(r *http.Request) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("unauthorized: invalid session")
 	}
-
-	db, err := sql.Open("sqlite", "./database/acc.db")
-	if err != nil {
-		return "", fmt.Errorf("database error: %v", err)
-	}
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			log.Printf("Failed to close DB: %v", closeErr)
-		}
-	}()
 
 	var id string
 	err = db.QueryRow("SELECT id FROM users WHERE username = ?", username).Scan(&id)
