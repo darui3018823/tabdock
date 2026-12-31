@@ -74,8 +74,21 @@ func calculateNextPaymentDate(current time.Time, billingCycle string) (time.Time
 	}
 }
 
-// RenewOverduePayments advances overdue subscriptions for a user.
+// billingLocation is the timezone whose calendar day decides whether a payment is overdue.
+var billingLocation = time.FixedZone("JST", 9*60*60)
+
+// startOfBillingDay returns today's date in billingLocation as midnight UTC,
+// which is how date-only payment dates are stored.
+func startOfBillingDay(now time.Time) time.Time {
+	year, month, day := now.In(billingLocation).Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+// RenewOverduePayments advances subscriptions whose payment date is before today.
+// Payments due today are left alone so they stay visible until the day is over.
 func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]RenewalResult, error) {
+	today := startOfBillingDay(now)
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -92,7 +105,7 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
                 WHERE user_id = ?
                   AND status = 'active'
                   AND next_payment_date < ?
-        `, userID, now)
+        `, userID, today)
 	if err != nil {
 		return nil, err
 	}
@@ -118,8 +131,8 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
 
 		nextDate := sub.NextPaymentDate
 		var ok bool
-		// Loop until the next payment date is in the future
-		for nextDate.Before(now) {
+		// Loop until the next payment date is today or later
+		for nextDate.Before(today) {
 			nextDate, ok = calculateNextPaymentDate(nextDate, sub.BillingCycle)
 			if !ok {
 				// Stop if we have an invalid billing cycle to prevent infinite loops
