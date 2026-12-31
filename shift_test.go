@@ -6,34 +6,37 @@ package main
 
 import (
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"tabdock/schedule"
 )
 
-func TestDeleteAllShiftsForUserRemovesCalendarEntries(t *testing.T) {
-	open := func(schema string) *sql.DB {
-		t.Helper()
-		conn, err := sql.Open("sqlite", ":memory:")
-		if err != nil {
-			t.Fatal(err)
-		}
-		conn.SetMaxOpenConns(1)
-		t.Cleanup(func() { _ = conn.Close() })
-		if _, err := conn.Exec(schema); err != nil {
-			t.Fatal(err)
-		}
-		return conn
+func openTestDB(t *testing.T, schema string) *sql.DB {
+	t.Helper()
+	conn, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
 	}
+	conn.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
 
+func TestDeleteAllShiftsForUserRemovesCalendarEntries(t *testing.T) {
 	prevDB, prevShiftDB := db, shiftDB
 	t.Cleanup(func() { db, shiftDB = prevDB, prevShiftDB })
 
-	db = open(`CREATE TABLE users (id TEXT, username TEXT);
+	db = openTestDB(t, `CREATE TABLE users (id TEXT, username TEXT);
 		INSERT INTO users VALUES ('1', 'alice'), ('2', 'bob')`)
-	shiftDB = open(`CREATE TABLE shifts (user_id TEXT);
+	shiftDB = openTestDB(t, `CREATE TABLE shifts (user_id TEXT);
 		INSERT INTO shifts VALUES ('1'), ('2')`)
-	schedConn := open(`CREATE TABLE schedules (user_id TEXT, title TEXT);
+	schedConn := openTestDB(t, `CREATE TABLE schedules (user_id TEXT, title TEXT);
 		INSERT INTO schedules VALUES
 			('1', '[シフト] alice: cafe'), ('1', 'dentist'), ('2', '[シフト] bob: cafe')`)
 
@@ -57,5 +60,36 @@ func TestDeleteAllShiftsForUserRemovesCalendarEntries(t *testing.T) {
 	}
 	if n := count(schedConn, `SELECT COUNT(*) FROM schedules`); n != 2 {
 		t.Errorf("schedules left = %d, want alice's own entry and bob's shift", n)
+	}
+}
+
+func TestHandleShiftPostKeepsEarlierBatches(t *testing.T) {
+	prevDB, prevShiftDB := db, shiftDB
+	t.Cleanup(func() { db, shiftDB = prevDB, prevShiftDB })
+	t.Setenv("ALLOW_HEADER_AUTH_FALLBACK", "true")
+
+	db = openTestDB(t, `CREATE TABLE users (id TEXT, username TEXT); INSERT INTO users VALUES ('1', 'alice')`)
+	shiftDB = openTestDB(t, `CREATE TABLE shifts (user_id TEXT, date TEXT, start_time TEXT, end_time TEXT, location TEXT, description TEXT)`)
+	schedConn := openTestDB(t, `CREATE TABLE schedules (id INTEGER PRIMARY KEY, user_id TEXT, title TEXT, date TEXT, time TEXT,
+		end_time TEXT, location TEXT, description TEXT, attachment TEXT, embed_map TEXT)`)
+
+	for _, date := range []string{"2026-12-30", "2026-12-31"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/shift",
+			strings.NewReader(`[{"date":"`+date+`","time":"09:00","endTime":"17:00"}]`))
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set("X-Username", "alice")
+		rec := httptest.NewRecorder()
+		handleShift(rec, req, schedule.NewScheduleDB(schedConn))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST %s: status %d: %s", date, rec.Code, rec.Body)
+		}
+	}
+
+	var n int
+	if err := schedConn.QueryRow(`SELECT COUNT(DISTINCT date) FROM schedules`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("calendar has shifts on %d days, want 2", n)
 	}
 }

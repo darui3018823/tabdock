@@ -1430,13 +1430,7 @@ func handleShiftPost(w http.ResponseWriter, r *http.Request, schedDB *schedule.S
 		}
 	}
 
-	// スケジュールDBにもシフトを同期（schedule.ScheduleDBを使用）
-	// 既存のシフトスケジュールを削除
-	if err := schedDB.DeleteByTitlePrefix(userID, "[シフト]"); err != nil {
-		log.Printf("シフトスケジュール削除エラー: %v", err)
-	}
-
-	// 新しいシフトをスケジュールとして登録
+	// スケジュールDBにも同期する。POSTは追加分だけを送ってくるので、既存のシフト予定は残す
 	for _, s := range shifts {
 		sched := schedule.Schedule{
 			UserID:      userID,
