@@ -91,3 +91,32 @@ func TestDecodeSubscriptionBodyKeepsCalendarDate(t *testing.T) {
 		}
 	}
 }
+
+func TestPaymentDateAfter(t *testing.T) {
+	tests := []struct {
+		start  string
+		cycle  string
+		cycles int
+		want   string
+	}{
+		{"2027-01-31", "monthly", 1, "2027-02-28"},
+		{"2028-01-31", "monthly", 1, "2028-02-29"},
+		{"2027-01-31", "monthly", 2, "2027-03-31"},
+		{"2026-12-31", "monthly", 1, "2027-01-31"},
+		{"2027-01-15", "monthly", 1, "2027-02-15"},
+		{"2028-02-29", "yearly", 1, "2029-02-28"},
+		{"2028-02-29", "yearly", 4, "2032-02-29"},
+		{"2026-12-28", "weekly", 1, "2027-01-04"},
+		{"2026-12-31", "daily", 1, "2027-01-01"},
+	}
+	for _, tt := range tests {
+		start, err := time.Parse(time.DateOnly, tt.start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := paymentDateAfter(start, tt.cycle, tt.cycles)
+		if !ok || got.Format(time.DateOnly) != tt.want {
+			t.Errorf("%s %s x%d = %s, want %s", tt.start, tt.cycle, tt.cycles, got.Format(time.DateOnly), tt.want)
+		}
+	}
+}

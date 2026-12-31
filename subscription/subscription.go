@@ -59,16 +59,25 @@ func NewSubscriptionDB(db *sql.DB) *SubscriptionDB {
 	return &SubscriptionDB{db: db}
 }
 
-func calculateNextPaymentDate(current time.Time, billingCycle string) (time.Time, bool) {
+// addMonths moves t by whole months, clamping to the last day of shorter months.
+func addMonths(t time.Time, months int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, 0, 0, 0, 0, t.Location())
+	lastDay := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(t.Day(), lastDay)-1)
+}
+
+// paymentDateAfter returns the payment date the given number of cycles after start.
+// Counting from start keeps a month-end day from drifting across short months.
+func paymentDateAfter(start time.Time, billingCycle string, cycles int) (time.Time, bool) {
 	switch strings.ToLower(billingCycle) {
 	case "monthly":
-		return current.AddDate(0, 1, 0), true
+		return addMonths(start, cycles), true
 	case "yearly":
-		return current.AddDate(1, 0, 0), true
+		return addMonths(start, 12*cycles), true
 	case "weekly":
-		return current.AddDate(0, 0, 7), true
+		return start.AddDate(0, 0, 7*cycles), true
 	case "daily":
-		return current.AddDate(0, 0, 1), true
+		return start.AddDate(0, 0, cycles), true
 	default:
 		return time.Time{}, false
 	}
@@ -134,11 +143,12 @@ func (s *SubscriptionDB) RenewOverduePayments(userID string, now time.Time) ([]R
 			return nil, err
 		}
 
-		nextDate := dateOnly(sub.NextPaymentDate)
+		startDate := dateOnly(sub.NextPaymentDate)
+		nextDate := startDate
 		var ok bool
 		// Loop until the next payment date is today or later
-		for nextDate.Before(today) {
-			nextDate, ok = calculateNextPaymentDate(nextDate, sub.BillingCycle)
+		for cycles := 1; nextDate.Before(today); cycles++ {
+			nextDate, ok = paymentDateAfter(startDate, sub.BillingCycle, cycles)
 			if !ok {
 				// Stop if we have an invalid billing cycle to prevent infinite loops
 				break
