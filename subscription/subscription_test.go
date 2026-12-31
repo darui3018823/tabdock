@@ -14,6 +14,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const (
+	monthly = "monthly"
+	jan31   = "2027-01-31"
+	leapDay = "2028-02-29"
+)
+
 func TestRenewOverduePayments(t *testing.T) {
 	date := func(month time.Month, day int) time.Time {
 		return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
@@ -58,7 +64,7 @@ func TestRenewOverduePayments(t *testing.T) {
 
 			subDB := &SubscriptionDB{db: db}
 			if err := subDB.Create(&Subscription{
-				UserID: "u1", ServiceName: "svc", BillingCycle: "monthly", NextPaymentDate: tt.due,
+				UserID: "u1", ServiceName: "svc", BillingCycle: monthly, NextPaymentDate: tt.due,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -99,13 +105,13 @@ func TestPaymentDateAfter(t *testing.T) {
 		cycles int
 		want   string
 	}{
-		{"2027-01-31", "monthly", 1, "2027-02-28"},
-		{"2028-01-31", "monthly", 1, "2028-02-29"},
-		{"2027-01-31", "monthly", 2, "2027-03-31"},
-		{"2026-12-31", "monthly", 1, "2027-01-31"},
-		{"2027-01-15", "monthly", 1, "2027-02-15"},
-		{"2028-02-29", "yearly", 1, "2029-02-28"},
-		{"2028-02-29", "yearly", 4, "2032-02-29"},
+		{jan31, monthly, 1, "2027-02-28"},
+		{"2028-01-31", monthly, 1, leapDay},
+		{jan31, monthly, 2, "2027-03-31"},
+		{"2026-12-31", monthly, 1, jan31},
+		{"2027-01-15", monthly, 1, "2027-02-15"},
+		{leapDay, "yearly", 1, "2029-02-28"},
+		{leapDay, "yearly", 4, "2032-02-29"},
 		{"2026-12-28", "weekly", 1, "2027-01-04"},
 		{"2026-12-31", "daily", 1, "2027-01-01"},
 	}
