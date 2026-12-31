@@ -1374,7 +1374,7 @@ func handleShift(w http.ResponseWriter, r *http.Request, schedDB *schedule.Sched
 
 		log.Printf("[INFO] シフト削除リクエスト - ユーザー: %s, IPアドレス: %s", username, r.RemoteAddr)
 
-		if err := deleteAllShiftsForUser(username); err != nil {
+		if err := deleteAllShiftsForUser(username, schedDB); err != nil {
 			log.Printf("[ERROR] シフト削除エラー - ユーザー: %s, エラー: %v", username, err)
 			http.Error(w, "シフトの削除に失敗しました", http.StatusInternalServerError)
 			return
@@ -1480,7 +1480,7 @@ func handleShiftGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func deleteAllShiftsForUser(username string) error {
+func deleteAllShiftsForUser(username string, schedDB *schedule.ScheduleDB) error {
 	userID, err := getUserIDByUsername(username)
 	if err != nil {
 		return err
@@ -1489,6 +1489,11 @@ func deleteAllShiftsForUser(username string) error {
 	_, err = shiftDB.Exec(`DELETE FROM shifts WHERE user_id = ?`, userID)
 	if err != nil {
 		return fmt.Errorf("シフト削除エラー: %v", err)
+	}
+
+	// 登録時にスケジュールDBへ同期した分も削除する
+	if err := schedDB.DeleteByTitlePrefix(userID, "[シフト]"); err != nil {
+		return fmt.Errorf("シフトスケジュール削除エラー: %v", err)
 	}
 
 	return nil
