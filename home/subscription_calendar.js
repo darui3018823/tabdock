@@ -127,9 +127,9 @@ class SubscriptionCalendarManager {
             content.className = 'flex justify-between items-start';
             content.innerHTML = `
                 <div class="flex-grow">
-                    <div class="text-sm font-semibold">${this.truncateByDisplayWidth(sub.serviceName || '', 20)}</div>
+                    <div class="text-sm font-semibold">${escapeHtml(this.truncateByDisplayWidth(sub.serviceName || '', 20))}</div>
                     <div class="text-xs text-white/70">
-                        ${sub.amount} ${sub.currency} / ${this.formatBillingCycle(sub.billingCycle)}
+                        ${escapeHtml(sub.amount)} ${escapeHtml(sub.currency)} / ${escapeHtml(this.formatBillingCycle(sub.billingCycle))}
                     </div>
                 </div>
                 <div class="ml-2">
@@ -418,12 +418,12 @@ class SubscriptionCalendarManager {
 
         if (currencies.length === 1) {
             const currency = currencies[0];
-            return `${currencyTotals[currency].toLocaleString()} ${currency}`;
+            return `${currencyTotals[currency].toLocaleString()} ${escapeHtml(currency)}`;
         }
 
         return currencies
             .sort()
-            .map(currency => `${currencyTotals[currency].toLocaleString()} ${currency}`)
+            .map(currency => `${currencyTotals[currency].toLocaleString()} ${escapeHtml(currency)}`)
             .join('   /   ');
     }
 
@@ -582,7 +582,7 @@ class SubscriptionCalendarManager {
             }
         };
 
-        const methodInfo = methods[method] || { text: method };
+        const methodInfo = methods[method] || { text: escapeHtml(method) };
 
         if (methodInfo.logo) {
             return `
