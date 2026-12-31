@@ -1175,6 +1175,10 @@ class SubscriptionCalendarManager {
         window.addEventListener('date:changed', () => {
             void this.updateOverduePaymentDates();
         });
+        // 未ログインで開いた場合は起動時の更新が空振りするため、ログイン後にも更新する
+        window.addEventListener('auth:state-changed', (event) => {
+            if (event.detail?.user) void this.updateOverduePaymentDates();
+        });
         // 起動時にも一度、期限切れの支払い日を更新する
         void this.updateOverduePaymentDates();
     }
@@ -1216,7 +1220,7 @@ class SubscriptionCalendarManager {
                 });
             }
 
-            await this.loadSubscriptions();
+            await this.handleSubscriptionsUpdated();
 
             if (window.subscriptionManager && typeof window.subscriptionManager.scheduleNotifications === 'function') {
                 await window.subscriptionManager.scheduleNotifications({ reschedule: true });
