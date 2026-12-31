@@ -44,8 +44,8 @@ func getLinuxStatus() (*PCStatus, error) {
 		FieldUptime:  `uptime -p`,
 		FieldCPU:     `top -bn1 | grep "Cpu(s)" | awk '{printf "%.0f%%", $2 + $4}'`,
 		FieldMem:     `free -m | awk 'NR==2{printf "%.0f%% (%dMB/%dMB)", $3*100/$2, $3, $2 }'`,
-		FieldGPU0:    `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | head -n 1`,
-		FieldVRAM:    `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits | head -n 1 | awk -F', *' '{printf "%d%% (%dMiB/%dMiB)", ($1/$2)*100+0.5, $1, $2}'`,
+		FieldGPU0:    `out=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits) && printf '%s\n' "$out" | head -n 1`,
+		FieldVRAM:    `out=$(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits) && printf '%s\n' "$out" | head -n 1 | awk -F', *' '{printf "%d%% (%dMiB/%dMiB)", ($1/$2)*100+0.5, $1, $2}'`,
 		FieldDriveC:  `df -h / | awk 'NR==2{print $5 " (" $3 "/" $2 ")"}'`,
 	}
 
