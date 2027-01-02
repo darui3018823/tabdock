@@ -1,6 +1,6 @@
 # Tabdock CDN Assets License
 
-Copyright (c) 2025, darui3018823
+Copyright (c) 2025-2027, darui3018823
 
 Tabdock CDN Assets (icons, wallpapers, and related media)  
 are licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).  
